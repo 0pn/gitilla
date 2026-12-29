@@ -662,6 +662,7 @@ pub(crate) mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn agents_written_for_any_host_are_read_from_the_ssh_configuration() {
         let config = "Host work\n\tIdentityAgent \"~/My agent/a.sock\"\nHost *\n  identityagent=/run/b.sock\nIdentityAgent none\n#IdentityAgent /c\nIdentityAgent $VAR\n";
