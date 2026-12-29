@@ -140,3 +140,54 @@ export function stepState(job: ActiveCloneJob, step: CloneStep): "done" | "activ
   if (job.reachedPhaseOrder === stepOrder) return "active";
   return "pending";
 }
+
+export type RemoteRepository = {
+  fullName: string;
+  cloneUrl: string | null;
+  sshUrl: string | null;
+  visibility: string | null;
+  private: boolean | null;
+  internal: boolean | null;
+  updatedAt: string | null;
+};
+
+export function repositoryVisibility(repo: RemoteRepository) {
+  if (repo.visibility === "internal" || repo.internal) return "internal";
+  if (repo.visibility === "private" || repo.private) return "private";
+  if (repo.visibility === "public" || repo.private === false) return "public";
+  return "unknown";
+}
+
+export function matchesRepository(repo: RemoteRepository, query: string, visibility: string) {
+  return (!visibility || visibility === repositoryVisibility(repo))
+    && repo.fullName.toLowerCase().includes(query.trim().toLowerCase());
+}
+
+export function filterRepositories(items: RemoteRepository[], query: string, visibility: string, recent: boolean) {
+  return items.filter((repo) => matchesRepository(repo, query, visibility))
+    .sort((a, b) => {
+      if (recent) {
+        const delta = (Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0);
+        if (delta) return delta;
+      }
+      return a.fullName.localeCompare(b.fullName);
+    });
+}
+
+// A provider may advertise a separate SSH server or port. Never accept local paths or embedded secrets.
+export function cloneProtocols(repo: RemoteRepository) {
+  const urls: { label: string; url: string }[] = [];
+  for (const [scheme, url] of [["https:", repo.cloneUrl], ["ssh:", repo.sshUrl]] as const) {
+    if (!url || /[\s\\?#]/.test(url)) continue;
+    if (scheme === "ssh:" && /^[\w.-]+@[\w.-]+:[^:]+$/.test(url)) {
+      urls.push({ label: "SSH", url });
+      continue;
+    }
+    if (!url.startsWith(scheme + "//")) continue;
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { continue; }
+    if (!parsed.hostname || parsed.password || (scheme === "https:" && parsed.username)) continue;
+    urls.push({ label: scheme === "ssh:" ? "SSH" : "HTTPS", url });
+  }
+  return urls;
+}

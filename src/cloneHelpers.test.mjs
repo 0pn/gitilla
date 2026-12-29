@@ -3,11 +3,33 @@ import assert from 'node:assert/strict';
 import {
   applyCloneProgress,
   cloneName,
+  cloneProtocols,
+  filterRepositories,
   formatElapsed,
   parseCloneUrlBadge,
   recentParentFolders,
   stepState,
 } from './cloneHelpers.ts';
+
+test('repository picker searches nested groups and sorts across provider dates and visibility formats', () => {
+  const first = { fullName: 'team/data/api', private: true, updatedAt: '2026-03-01T10:00:00+02:00' };
+  const second = { fullName: 'team/data/web', visibility: 'internal', private: true, updatedAt: '2026-03-01T09:00:00Z' };
+  const items = [first, second, { fullName: 'org/web', private: false }];
+  assert.deepEqual(filterRepositories(items, ' TEAM/DATA ', '', true), [second, first]);
+  assert.deepEqual(filterRepositories(items, 'web', 'internal', false), [second]);
+  assert.deepEqual(filterRepositories(items, '', 'private', false), [first]);
+  assert.deepEqual(filterRepositories(items, '', '', false), [items[2], first, second]);
+});
+
+test('provider clone URLs keep SSH ports and reject local transports and credentials', () => {
+  const cloneUrl = 'https://code.example/git/team/api.git';
+  const sshUrl = 'ssh://git@ssh.example:2200/team/api.git';
+  assert.deepEqual(cloneProtocols({ cloneUrl, sshUrl }), [{ label: 'HTTPS', url: cloneUrl }, { label: 'SSH', url: sshUrl }]);
+  assert.equal(cloneProtocols({ sshUrl: 'git@code.example:team/api.git' })[0].label, 'SSH');
+  for (const url of ['file:///tmp/repo', 'ext::command', 'https://user:token@code.example/x', 'ssh://git:token@code.example/x', 'https://code.example/x?token=secret']) {
+    assert.deepEqual(cloneProtocols({ cloneUrl: url, sshUrl: url }), []);
+  }
+});
 
 test('parseCloneUrlBadge detects SSH, HTTPS and local paths', () => {
   assert.deepEqual(

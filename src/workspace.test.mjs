@@ -47,6 +47,33 @@ test('clone destination name handles HTTPS, SSH, local paths and suffixes', asyn
   assert.equal(cloneName(''), '');
 });
 
+test('clone opens the connected provider alongside options but keeps pasted URLs in manual mode', async () => {
+  const { default: CloneForm } = await server.ssrLoadModule('/src/CloneForm.tsx');
+  const { updateGitHubPreferences } = await server.ssrLoadModule('/src/githubPreferences.ts');
+  const { I18nProvider } = await server.ssrLoadModule('/src/i18n.tsx');
+  const render = (initialUrl = '') => renderToStaticMarkup(createElement(I18nProvider, { initialLanguage: 'en' },
+    createElement(CloneForm, { desktop: true, initialUrl })));
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem() { return null; }, setItem() {} } });
+  let original;
+  try {
+    updateGitHubPreferences((current) => {
+      original = current;
+      return { ...current, connections: [{ instance: 'https://github.com', name: 'Tester', username: 'tester' }] };
+    });
+    const connected = render();
+    assert.match(connected, /clone-browser[^]*clone-results[^]*clone-options[^]*id="clone-account"/);
+    assert.doesNotMatch(connected, /id="clone-url"/);
+    const manual = render('git@github.com:team/demo.git');
+    assert.match(manual, /id="clone-url"[^>]*value="git@github.com:team\/demo.git"/);
+    assert.match(manual, /id="clone-name"[^>]*value="demo"/);
+  } finally {
+    updateGitHubPreferences(() => original);
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
+});
+
 test('initialization reuses the destination form with a branch and no remote URL in both languages', async () => {
   const { default: CloneForm } = await server.ssrLoadModule('/src/CloneForm.tsx');
   const { default: App } = await server.ssrLoadModule('/src/App.tsx');

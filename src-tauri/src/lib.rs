@@ -675,6 +675,8 @@ async fn git_credentials_verify(origin: String, paths: Vec<String>) -> Result<()
 
 #[tauri::command]
 async fn clone_repository(
+    app: tauri::AppHandle,
+    account: Option<git_identity::GitAccount>,
     url: String,
     parent: String,
     name: String,
@@ -683,11 +685,16 @@ async fn clone_repository(
     on_progress: tauri::ipc::Channel<clone::CloneProgress>,
 ) -> Result<Repository, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let mut options = options.unwrap_or_default();
+        if let Some(account) = account {
+            let keys = app.path().app_config_dir().map_err(|e| e.to_string())?.join(ssh_agent::KEY_FOLDER);
+            options.ssh_command = git_identity::clone_ssh_command(&account, &keys)?;
+        }
         clone::clone_repository_streaming(
             &url,
             std::path::Path::new(&parent),
             &name,
-            &options.unwrap_or_default(),
+            &options,
             clone_id,
             |progress| {
                 let _ = on_progress.send(progress);
@@ -2084,6 +2091,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             github::github_connection,
+            github::github_repositories,
             github::github_remotes,
             github::github_project,
             github::github_pull_requests,
@@ -2097,6 +2105,7 @@ pub fn run() {
             github::github_run_action,
             github::github_job_action,
             gitlab::gitlab_connection,
+            gitlab::gitlab_repositories,
             gitlab::gitlab_remotes,
             gitlab::gitlab_project,
             gitlab::gitlab_merge_requests,
@@ -2110,6 +2119,7 @@ pub fn run() {
             gitlab::gitlab_pipeline_action,
             gitlab::gitlab_job_action,
             forgejo::forgejo_connect,
+            forgejo::forgejo_repositories,
             forgejo::forgejo_verify,
             forgejo::forgejo_disconnect,
             forgejo::forgejo_remotes,
