@@ -91,17 +91,20 @@
 /* Keep overlay grid rules in the base stylesheet so first click never reflows the 6-column workspace while a lazy chunk loads. */
 .workspace-root .repository-content.pipelines-open.pipelines-open,
 .workspace-root .repository-content.issues-open.issues-open,
+.workspace-root .repository-content.pull-requests-open.pull-requests-open,
 .workspace-root .repository-content.workflows-open.workflows-open {
   grid-template-columns: var(--rail-width, 56px) minmax(0, 1fr);
   transition: none;
 }
 .repository-content.pipelines-open > :not(.navigation-rail):not(.gitlab-pipelines):not(.overlay-loading),
 .repository-content.issues-open > :not(.navigation-rail):not(.issues-view):not(.overlay-loading),
+.repository-content.pull-requests-open > :not(.navigation-rail):not(.pr-view):not(.overlay-loading),
 .repository-content.workflows-open > :not(.navigation-rail):not(.workflows-view):not(.overlay-loading) {
   display: none;
 }
 .pipelines-open > .gitlab-pipelines,
 .issues-open > .issues-view,
+.pull-requests-open > .pr-view,
 .workflows-open > .workflows-view,
 .repository-content > .overlay-loading {
   grid-column: 2;
