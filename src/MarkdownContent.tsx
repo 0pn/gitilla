@@ -1,7 +1,7 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { parseInline, parseMarkdown, type ParseInlineOptions } from "./markdown";
+import { parseInline, parseMarkdown, type MarkdownBlock, type ParseInlineOptions } from "./markdown";
 import { highlightCodeBlock } from "./syntax";
 import { showToast } from "./Toasts";
 import { useI18n } from "./i18n";
@@ -273,7 +273,6 @@ function Inline({ text, imageContext }: { text: string; imageContext?: MarkdownI
   return (
     <>
       {tokens.map((token, index) => {
-        if (token.code) return <code key={index}>{token.text}</code>;
         if (token.imageSrc) {
           return (
             <MarkdownImage
@@ -286,6 +285,10 @@ function Inline({ text, imageContext }: { text: string; imageContext?: MarkdownI
             />
           );
         }
+        let node: ReactNode = token.code ? <code>{token.text}</code> : token.text;
+        if (token.bold) node = <strong>{node}</strong>;
+        if (token.strike) node = <del>{node}</del>;
+        if (token.italic) node = <em>{node}</em>;
         if (token.href) {
           const href = token.href;
           return (
@@ -300,34 +303,25 @@ function Inline({ text, imageContext }: { text: string; imageContext?: MarkdownI
                 void openUrl(href).catch(() => showToast({ error: true, text: t("issues.error.openFailed") }));
               }}
             >
-              {token.text}
+              {node}
             </a>
           );
         }
-        if (token.bold) return <strong key={index}>{token.text}</strong>;
-        if (token.strike) return <del key={index}>{token.text}</del>;
-        if (token.italic) return <em key={index}>{token.text}</em>;
-        return <span key={index}>{token.text}</span>;
+        return <Fragment key={index}>{node}</Fragment>;
       })}
     </>
   );
 }
 
-const MarkdownContent = memo(function MarkdownContent({
-  source,
-  breaks = true,
-  className = "markdown-content",
+function MarkdownBlocks({
+  blocks,
   imageContext,
 }: {
-  source: string;
-  breaks?: boolean;
-  className?: string;
+  blocks: MarkdownBlock[];
   imageContext?: MarkdownImageContext;
 }) {
-  const blocks = useMemo(() => (source ? parseMarkdown(source, { breaks }) : []), [source, breaks]);
-  if (!blocks.length) return null;
   return (
-    <div className={className}>
+    <>
       {blocks.map((block, index) => {
         switch (block.kind) {
           case "heading":
@@ -335,7 +329,49 @@ const MarkdownContent = memo(function MarkdownContent({
               ? <h3 key={index}><Inline text={block.text} imageContext={imageContext} /></h3>
               : <h4 key={index}><Inline text={block.text} imageContext={imageContext} /></h4>;
           case "blockquote":
-            return <blockquote key={index}><Inline text={block.text} imageContext={imageContext} /></blockquote>;
+            return (
+              <blockquote key={index}>
+                {block.blocks?.length
+                  ? <MarkdownBlocks blocks={block.blocks} imageContext={imageContext} />
+                  : <Inline text={block.text} imageContext={imageContext} />}
+              </blockquote>
+            );
+          case "details":
+            return (
+              <details key={index} className="md-details" open={block.open || undefined}>
+                <summary className="md-details-summary">
+                  <Inline text={block.summary} imageContext={imageContext} />
+                </summary>
+                <div className="md-details-body">
+                  <MarkdownBlocks blocks={block.blocks} imageContext={imageContext} />
+                </div>
+              </details>
+            );
+          case "table":
+            return (
+              <div key={index} className="md-table-wrap">
+                <table className="md-table">
+                  {block.headers.length > 0 && (
+                    <thead>
+                      <tr>
+                        {block.headers.map((cell, ci) => (
+                          <th key={ci}><Inline text={cell} imageContext={imageContext} /></th>
+                        ))}
+                      </tr>
+                    </thead>
+                  )}
+                  <tbody>
+                    {block.rows.map((row, ri) => (
+                      <tr key={ri}>
+                        {row.map((cell, ci) => (
+                          <td key={ci}><Inline text={cell} imageContext={imageContext} /></td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
           case "hr":
             return <hr key={index} />;
           case "list": {
@@ -381,6 +417,26 @@ const MarkdownContent = memo(function MarkdownContent({
             );
         }
       })}
+    </>
+  );
+}
+
+const MarkdownContent = memo(function MarkdownContent({
+  source,
+  breaks = true,
+  className = "markdown-content",
+  imageContext,
+}: {
+  source: string;
+  breaks?: boolean;
+  className?: string;
+  imageContext?: MarkdownImageContext;
+}) {
+  const blocks = useMemo(() => (source ? parseMarkdown(source, { breaks }) : []), [source, breaks]);
+  if (!blocks.length) return null;
+  return (
+    <div className={className}>
+      <MarkdownBlocks blocks={blocks} imageContext={imageContext} />
     </div>
   );
 });
