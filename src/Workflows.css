@@ -1,5 +1,5 @@
 .workspace-root .repository-content.workflows-open.workflows-open { grid-template-columns: var(--rail-width, 56px) minmax(0, 1fr); }
-.repository-content.workflows-open > :not(.navigation-rail):not(.workflows-view) { display: none; }
+.repository-content.workflows-open > :not(.navigation-rail):not(.workflows-view):not(.overlay-loading) { display: none; }
 .workflows-open > .workflows-view { grid-column: 2; grid-row: 1; }
 @media (max-width: 1150px) {
   .workspace-root .repository-content.workflows-open.workflows-open { --rail-width: 44px; }

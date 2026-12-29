@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useI18n } from "./i18n";
@@ -39,6 +39,18 @@ import "./IssuesPanel.css";
 
 const selectionStorageKey = "gitilla.issuesSelection";
 const MAX_CACHED_DETAILS = 30;
+
+function setIfJsonChanged<T>(setter: Dispatch<SetStateAction<T | null>>, next: NoInfer<T>) {
+  setter((prev) => (prev !== null && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+}
+
+function sameStringArray(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function sameLabelArray(a: IssueLabel[], b: IssueLabel[]): boolean {
+  return a.length === b.length && a.every((v, i) => v.name === b[i].name && v.color === b[i].color && v.description === b[i].description);
+}
 
 function readSavedSelection(repositoryPath: string): { provider: PipelineProvider; remote: string } | null {
   try {
@@ -156,10 +168,10 @@ export default function IssuesPanel({
   const [assigneeFilter, setAssigneeFilter] = useState("");
   const [pageHistory, setPageHistory] = useState<number[]>([1]);
   const pageNumber = pageHistory[pageHistory.length - 1] ?? 1;
-  const resetPaging = useCallback(() => setPageHistory([1]), []);
+  const resetPaging = useCallback(() => setPageHistory((prev) => (prev.length === 1 && prev[0] === 1 ? prev : [1])), []);
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const [page, setPage] = useState<IssuePage | null>(null);
+  const [pageState, setPageState] = useState<{ key: string; value: IssuePage } | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<ForgeIssueError | null>(null);
   const [knownLabels, setKnownLabels] = useState<IssueLabel[]>([]);
@@ -171,6 +183,9 @@ export default function IssuesPanel({
   const [detailError, setDetailError] = useState<ForgeIssueError | null>(null);
 
   const detailCache = useRef(new Map<string, IssueDetail>());
+  const discoveredKeyRef = useRef("");
+  const lastFetchedListSig = useRef("");
+  const prevScopeRef = useRef<{ repo: string; remoteKey: string } | null>(null);
   const listRequestId = useRef(0);
   const detailRequestId = useRef(0);
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -213,9 +228,10 @@ export default function IssuesPanel({
   const glInstancesKey = JSON.stringify(glPreferences.connections.map((c) => c.instance));
   const ghInstancesKey = JSON.stringify(ghPreferences.connections.map((c) => c.instance));
   const fjInstancesKey = JSON.stringify(fjPreferences.connections.map((c) => c.instance));
+  const discoveryKey = `${repositoryPath}|${glInstancesKey}|${ghInstancesKey}|${fjInstancesKey}|${refreshRevision}`;
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || discoveredKeyRef.current === discoveryKey) return;
     let active = true;
     Promise.allSettled([
       invoke<GitLabRemote[]>("gitlab_remotes", { path: repositoryPath, instances: JSON.parse(glInstancesKey) }),
@@ -223,20 +239,21 @@ export default function IssuesPanel({
       invoke<ForgejoRemote[]>("forgejo_remotes", { path: repositoryPath, instances: JSON.parse(fjInstancesKey) }),
     ]).then(([glRes, ghRes, fjRes]) => {
       if (!active) return;
-      if (glRes.status === "fulfilled") setGlRemotes(glRes.value);
-      if (ghRes.status === "fulfilled") setGhRemotes(ghRes.value);
-      if (fjRes.status === "fulfilled") setFjRemotes(fjRes.value);
+      if (glRes.status === "fulfilled") setIfJsonChanged(setGlRemotes, glRes.value);
+      if (ghRes.status === "fulfilled") setIfJsonChanged(setGhRemotes, ghRes.value);
+      if (fjRes.status === "fulfilled") setIfJsonChanged(setFjRemotes, fjRes.value);
       if (glRes.status === "rejected" && ghRes.status === "rejected" && fjRes.status === "rejected") {
         setDiscoveryError(forgeIssueError("github", ghRes.reason));
       } else {
-        setDiscoveryError(null);
-        if (glRes.status === "rejected") setGlRemotes([]);
-        if (ghRes.status === "rejected") setGhRemotes([]);
-        if (fjRes.status === "rejected") setFjRemotes([]);
+        discoveredKeyRef.current = discoveryKey;
+        setDiscoveryError((prev) => (prev ? null : prev));
+        if (glRes.status === "rejected") setIfJsonChanged(setGlRemotes, []);
+        if (ghRes.status === "rejected") setIfJsonChanged(setGhRemotes, []);
+        if (fjRes.status === "rejected") setIfJsonChanged(setFjRemotes, []);
       }
     });
     return () => { active = false; };
-  }, [repositoryPath, visible, glInstancesKey, ghInstancesKey, fjInstancesKey, refreshRevision]);
+  }, [repositoryPath, visible, glInstancesKey, ghInstancesKey, fjInstancesKey, discoveryKey]);
 
   const remotesLoaded = glRemotes !== null && ghRemotes !== null && fjRemotes !== null;
 
@@ -285,20 +302,27 @@ export default function IssuesPanel({
     return unifiedRemotes.find((u) => u.name === "origin") ?? unifiedRemotes[0];
   }, [unifiedRemotes, pickedRemote, savedGh, savedGl, savedFj, jumpTarget]);
 
-  const remoteKey = activeRemote ? `${activeRemote.provider}:${activeRemote.name}:${activeRemote.instance}` : "";
+  const activeProvider = activeRemote?.provider ?? null;
+  const activeRemoteName = activeRemote?.name ?? "";
+  const activeInstance = activeRemote?.instance ?? "";
+  const remoteKey = activeProvider ? `${activeProvider}:${activeRemoteName}:${activeInstance}` : "";
 
   // Reset per-remote caches and invalidate in-flight requests when switching remote or repository.
   useEffect(() => {
+    const prev = prevScopeRef.current;
+    prevScopeRef.current = { repo: repositoryPath, remoteKey };
+    if (!prev || (prev.repo === repositoryPath && !prev.remoteKey)) return;
     ++listRequestId.current;
     ++detailRequestId.current;
-    setPage(null);
+    lastFetchedListSig.current = "";
+    setPageState(null);
     setListError(null);
     setDetailState(null);
     setDetailError(null);
     setDetailLoading(false);
     setSelectedNumber(null);
-    setKnownLabels([]);
-    setKnownAssignees([]);
+    setKnownLabels((rows) => (rows.length ? [] : rows));
+    setKnownAssignees((rows) => (rows.length ? [] : rows));
     resetPaging();
     detailCache.current.clear();
   }, [remoteKey, repositoryPath, resetPaging]);
@@ -311,11 +335,21 @@ export default function IssuesPanel({
     onJumpHandled?.();
   }, [jumpTarget, onJumpHandled]);
 
+  const listQueryKey = remoteKey
+    ? JSON.stringify([repositoryPath, remoteKey, stateFilter, debouncedSearch, labelFilter, assigneeFilter, pageNumber])
+    : "";
+  const listFetchSig = listQueryKey
+    ? `${listQueryKey}|${glInstancesKey}|${ghInstancesKey}|${fjInstancesKey}|${refreshTick}|${refreshRevision}`
+    : "";
+  const page = pageState && pageState.key === listQueryKey ? pageState.value : null;
+  const listPending = Boolean(remoteKey) && !page && !listError;
+
   // Fetch issues list from the active forge.
   useEffect(() => {
-    if (!visible || !activeRemote) return;
+    if (!visible || !activeProvider || !listQueryKey) return;
+    if (lastFetchedListSig.current === listFetchSig) return;
     const reqId = ++listRequestId.current;
-    const { list } = issuesCommandNames(activeRemote.provider);
+    const { list } = issuesCommandNames(activeProvider);
     const query: IssueQuery = {
       state: stateFilter,
       search: debouncedSearch,
@@ -326,32 +360,45 @@ export default function IssuesPanel({
     setListLoading(true);
     setListError(null);
     invoke<IssuePage>(list, {
-      target: { path: repositoryPath, remote: activeRemote.name, instance: activeRemote.instance },
+      target: { path: repositoryPath, remote: activeRemoteName, instance: activeInstance },
       query,
     })
       .then((result) => {
         if (listRequestId.current !== reqId) return;
-        setPage(result);
+        lastFetchedListSig.current = listFetchSig;
+        setPageState({ key: listQueryKey, value: result });
+        const nextVisible = filterIssuesLocally(result.items, {
+          search: "",
+          label: labelFilter,
+          assignee: assigneeFilter,
+        });
+        if (nextVisible.length > 0) {
+          setSelectedNumber((prev) =>
+            prev !== null && nextVisible.some((item) => item.number === prev) ? prev : nextVisible[0].number,
+          );
+        }
         const facets = collectIssueFacets(result.items);
         setKnownLabels((prev) => {
           const map = new Map<string, IssueLabel>();
           for (const entry of prev) map.set(entry.name.toLowerCase(), entry);
           for (const entry of facets.labels) map.set(entry.name.toLowerCase(), entry);
-          return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+          const next = [...map.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+          return sameLabelArray(prev, next) ? prev : next;
         });
         setKnownAssignees((prev) => {
           const set = new Set([...prev, ...facets.assignees]);
-          return [...set].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+          const next = [...set].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+          return sameStringArray(prev, next) ? prev : next;
         });
       })
       .catch((cause) => {
         if (listRequestId.current !== reqId) return;
-        setListError(forgeIssueError(activeRemote.provider, cause));
+        setListError(forgeIssueError(activeProvider, cause));
       })
       .finally(() => {
         if (listRequestId.current === reqId) setListLoading(false);
       });
-  }, [visible, activeRemote, repositoryPath, stateFilter, debouncedSearch, labelFilter, assigneeFilter, pageNumber, refreshTick]);
+  }, [visible, activeProvider, activeRemoteName, activeInstance, remoteKey, repositoryPath, stateFilter, debouncedSearch, labelFilter, assigneeFilter, pageNumber, listQueryKey, listFetchSig]);
 
   const isTypingSearch = searchInput.trim() !== debouncedSearch;
 
@@ -378,10 +425,10 @@ export default function IssuesPanel({
 
   // Fetch full issue body & comments for the selected issue.
   useEffect(() => {
-    if (!visible || !activeRemote || !selectedNumber) {
+    if (!visible || !activeProvider || !selectedNumber) {
       ++detailRequestId.current;
-      setDetailState(null);
-      setDetailError(null);
+      if (!selectedNumber) setDetailState((prev) => (prev ? null : prev));
+      setDetailError((prev) => (prev ? null : prev));
       setDetailLoading(false);
       return;
     }
@@ -389,17 +436,17 @@ export default function IssuesPanel({
     const cached = detailCache.current.get(cacheKey);
     if (cached) {
       ++detailRequestId.current;
-      setDetailState({ key: remoteKey, value: cached });
-      setDetailError(null);
+      setDetailState((prev) => (prev && prev.key === remoteKey && prev.value === cached ? prev : { key: remoteKey, value: cached }));
+      setDetailError((prev) => (prev ? null : prev));
       setDetailLoading(false);
       return;
     }
     const reqId = ++detailRequestId.current;
-    const { detail: detailCmd } = issuesCommandNames(activeRemote.provider);
+    const { detail: detailCmd } = issuesCommandNames(activeProvider);
     setDetailLoading(true);
     setDetailError(null);
     invoke<IssueDetail>(detailCmd, {
-      target: { path: repositoryPath, remote: activeRemote.name, instance: activeRemote.instance },
+      target: { path: repositoryPath, remote: activeRemoteName, instance: activeInstance },
       number: selectedNumber,
     })
       .then((result) => {
@@ -409,15 +456,16 @@ export default function IssuesPanel({
       })
       .catch((cause) => {
         if (detailRequestId.current !== reqId) return;
-        setDetailError(forgeIssueError(activeRemote.provider, cause));
+        setDetailError(forgeIssueError(activeProvider, cause));
       })
       .finally(() => {
         if (detailRequestId.current === reqId) setDetailLoading(false);
       });
-  }, [visible, activeRemote, remoteKey, repositoryPath, selectedNumber, refreshTick]);
+  }, [visible, activeProvider, activeRemoteName, activeInstance, remoteKey, repositoryPath, selectedNumber, refreshTick]);
 
   const handleRefresh = useCallback(() => {
     detailCache.current.clear();
+    lastFetchedListSig.current = "";
     setRefreshTick((n) => n + 1);
   }, []);
 
@@ -506,8 +554,8 @@ export default function IssuesPanel({
         <div className="issues-bar-actions">
           {activeRemote && (
             <span className="issues-sync-pill" role="status">
-              <span className={`issues-sync-dot${listLoading || detailLoading ? " is-busy" : ""}`} aria-hidden="true" />
-              {listLoading
+              <span className={`issues-sync-dot${listLoading || listPending || detailLoading ? " is-busy" : ""}`} aria-hidden="true" />
+              {listLoading || listPending
                 ? t("common.loading")
                 : t("issues.countSummary", { count: visibleItems.length })}
             </span>
@@ -660,7 +708,7 @@ export default function IssuesPanel({
             )}
 
             <div className="issues-rows" ref={rowsRef} onKeyDown={handleListKeyDown}>
-              {listLoading && !page ? (
+              {(listLoading || listPending) && !page ? (
                 <Skeleton rows={6} label={t("common.loading")} />
               ) : visibleItems.length === 0 ? (
                 <div className="pipelines-empty">
@@ -794,11 +842,19 @@ export default function IssuesPanel({
 
           <div className="issue-detail">
             {!selectedSummary ? (
-              <div className="issues-empty-detail">
-                <Icon name="circle-dot" size={28} />
-                <h4>{t("issues.detail.noneTitle")}</h4>
-                <p>{t("issues.detail.noneDescription")}</p>
-              </div>
+              (listLoading || listPending) && !page ? (
+                <div className="issue-detail-scroll">
+                  <div className="issue-body-card">
+                    <Skeleton rows={5} label={t("common.loading")} />
+                  </div>
+                </div>
+              ) : (
+                <div className="issues-empty-detail">
+                  <Icon name="circle-dot" size={28} />
+                  <h4>{t("issues.detail.noneTitle")}</h4>
+                  <p>{t("issues.detail.noneDescription")}</p>
+                </div>
+              )
             ) : (
               <>
                 <header className="issue-detail-header">
@@ -916,7 +972,7 @@ export default function IssuesPanel({
                     </div>
                   )}
 
-                  {detailLoading && (!detail || detail.issue.number !== selectedSummary.number) ? (
+                  {(detailLoading || (!detailError && (!detail || detail.issue.number !== selectedSummary.number))) && (!detail || detail.issue.number !== selectedSummary.number) ? (
                     <div className="issue-body-card">
                       <Skeleton rows={5} label={t("common.loading")} />
                     </div>

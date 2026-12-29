@@ -87,6 +87,36 @@
 
 .repository-content { transition: grid-template-columns var(--motion-panel) var(--motion-ease); }
 .repository-content[data-resizing="true"] { transition: none; }
+.navigation-rail button[aria-pressed="true"] { color: var(--accent); background: var(--selected); }
+/* Keep overlay grid rules in the base stylesheet so first click never reflows the 6-column workspace while a lazy chunk loads. */
+.workspace-root .repository-content.pipelines-open.pipelines-open,
+.workspace-root .repository-content.issues-open.issues-open,
+.workspace-root .repository-content.workflows-open.workflows-open {
+  grid-template-columns: var(--rail-width, 56px) minmax(0, 1fr);
+  transition: none;
+}
+.repository-content.pipelines-open > :not(.navigation-rail):not(.gitlab-pipelines):not(.overlay-loading),
+.repository-content.issues-open > :not(.navigation-rail):not(.issues-view):not(.overlay-loading),
+.repository-content.workflows-open > :not(.navigation-rail):not(.workflows-view):not(.overlay-loading) {
+  display: none;
+}
+.pipelines-open > .gitlab-pipelines,
+.issues-open > .issues-view,
+.workflows-open > .workflows-view,
+.repository-content > .overlay-loading {
+  grid-column: 2;
+  grid-row: 1;
+}
+.repository-content > .overlay-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px;
+  background: var(--bg);
+}
+.repository-content > .overlay-loading > .skeleton { width: min(320px, 100%); }
 .repository-sidebar { overflow: hidden; transition: opacity var(--motion-fast) var(--motion-ease), padding var(--motion-panel) var(--motion-ease), visibility var(--motion-panel); }
 .diff-open .workspace-history { display: none; }
 .workspace-root.diff-fullscreen { position: fixed; inset: 0; z-index: 50; background: var(--bg); }
