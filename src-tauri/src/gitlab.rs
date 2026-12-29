@@ -20,6 +20,7 @@ pub struct GitLab {
     // glab's token per instance, read once and kept only in memory; None when glab cannot give one.
     tokens: Mutex<HashMap<String, Option<String>>>,
     http: std::sync::OnceLock<ureq::Agent>,
+    upload_http: std::sync::OnceLock<ureq::Agent>,
     direct: bool,
 }
 impl GitLab {
@@ -626,6 +627,19 @@ fn direct_request(
             .post(url.as_str())
             .header("Authorization", &authorization)
             .send_empty(),
+        ("PUT", Some(body)) => agent
+            .put(url.as_str())
+            .header("Authorization", &authorization)
+            .header("Content-Type", "application/json")
+            .send(&serde_json::to_vec(body).map_err(|_| ApiError::new("invalid_request"))?[..]),
+        ("PUT", None) => agent
+            .put(url.as_str())
+            .header("Authorization", &authorization)
+            .send_empty(),
+        ("DELETE", None) => agent
+            .delete(url.as_str())
+            .header("Authorization", &authorization)
+            .call(),
         _ => return Err(ApiError::new("invalid_request")),
     };
     // Transport errors may carry request details; only the code leaves this function.
@@ -1592,9 +1606,607 @@ pub async fn gitlab_issue_detail(
     .map_err(|_| ApiError::new("internal"))?
 }
 
+#[derive(Debug, Deserialize)]
+struct ApiGitLabMergeRequest {
+    iid: u64,
+    title: String,
+    state: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    work_in_progress: bool,
+    #[serde(default)]
+    description: Option<String>,
+    source_branch: String,
+    target_branch: String,
+    #[serde(default)]
+    source_project_id: Option<u64>,
+    #[serde(default)]
+    target_project_id: Option<u64>,
+    #[serde(default)]
+    sha: Option<String>,
+    #[serde(default)]
+    author: Option<ApiGitLabIssueUser>,
+    #[serde(default)]
+    reviewers: Option<Vec<ApiGitLabIssueUser>>,
+    #[serde(default)]
+    labels: Option<Vec<ApiGitLabLabel>>,
+    #[serde(default)]
+    user_notes_count: u64,
+    created_at: String,
+    #[serde(default)]
+    updated_at: Option<String>,
+    web_url: String,
+}
+
+impl ApiGitLabMergeRequest {
+    fn into_summary_and_body(self) -> (crate::pull_requests::PullRequestSummary, String) {
+        let body = self.description.unwrap_or_default();
+        let merged = self.state.eq_ignore_ascii_case("merged");
+        let summary = crate::pull_requests::PullRequestSummary {
+            number: self.iid,
+            title: self.title,
+            state: crate::pull_requests::normalize_pr_state(&self.state, merged),
+            draft: self.draft || self.work_in_progress,
+            source_branch: self.source_branch,
+            target_branch: self.target_branch,
+            source_project_id: self.source_project_id,
+            target_project_id: self.target_project_id,
+            sha: crate::issues::non_empty(self.sha),
+            author: self.author.map(Into::into),
+            reviewers: self
+                .reviewers
+                .unwrap_or_default()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            labels: self
+                .labels
+                .unwrap_or_default()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            comments_count: self.user_notes_count,
+            created_at: self.created_at,
+            updated_at: crate::issues::non_empty(self.updated_at),
+            web_url: self.web_url,
+        };
+        (summary, body)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiGitLabNotePosition {
+    #[serde(default)]
+    new_path: Option<String>,
+    #[serde(default)]
+    old_path: Option<String>,
+    #[serde(default)]
+    new_line: Option<u64>,
+    #[serde(default)]
+    old_line: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiGitLabDiscussionNote {
+    id: u64,
+    #[serde(default)]
+    author: Option<ApiGitLabIssueUser>,
+    #[serde(default)]
+    body: Option<String>,
+    created_at: String,
+    #[serde(default)]
+    updated_at: Option<String>,
+    #[serde(default)]
+    system: bool,
+    #[serde(default)]
+    resolvable: bool,
+    #[serde(default)]
+    resolved: bool,
+    #[serde(default)]
+    position: Option<ApiGitLabNotePosition>,
+}
+
+impl ApiGitLabDiscussionNote {
+    fn into_comment(self, discussion_id: Option<String>) -> crate::pull_requests::PullRequestComment {
+        let (file_path, line, old_line) = match self.position {
+            Some(pos) => (
+                crate::issues::non_empty(pos.new_path).or_else(|| crate::issues::non_empty(pos.old_path)),
+                pos.new_line,
+                pos.old_line,
+            ),
+            None => (None, None, None),
+        };
+        crate::pull_requests::PullRequestComment {
+            id: self.id,
+            discussion_id,
+            author: self.author.map(Into::into),
+            author_association: None,
+            body: self.body.unwrap_or_default(),
+            created_at: self.created_at,
+            updated_at: crate::issues::non_empty(self.updated_at),
+            web_url: None,
+            system: self.system,
+            resolvable: self.resolvable,
+            resolved: self.resolved,
+            file_path,
+            line,
+            old_line,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiGitLabDiscussion {
+    id: String,
+    #[serde(default)]
+    individual_note: bool,
+    #[serde(default)]
+    notes: Vec<ApiGitLabDiscussionNote>,
+}
+
+impl ApiGitLabDiscussion {
+    fn into_discussion(self) -> Option<crate::pull_requests::PullRequestDiscussion> {
+        let discussion_id = self.id;
+        let notes: Vec<crate::pull_requests::PullRequestComment> = self
+            .notes
+            .into_iter()
+            .filter(|note| !note.system)
+            .map(|note| note.into_comment(Some(discussion_id.clone())))
+            .collect();
+        if notes.is_empty() {
+            return None;
+        }
+        Some(crate::pull_requests::PullRequestDiscussion {
+            id: discussion_id,
+            individual_note: self.individual_note,
+            can_reply: !self.individual_note,
+            notes,
+        })
+    }
+}
+
+fn valid_discussion_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 128
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn list_gitlab_mr_discussions(
+    api: &ProjectApi,
+    iid: u64,
+) -> Result<Vec<crate::pull_requests::PullRequestDiscussion>> {
+    let iid_str = iid.to_string();
+    let mut discussions = Vec::new();
+    let mut page_num = 1u32;
+    loop {
+        let query = vec![("per_page", "50".into()), ("page", page_num.to_string())];
+        let response = api.request("GET", &["merge_requests", &iid_str, "discussions"], &query, None)?;
+        let next = response
+            .headers
+            .get("x-next-page")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|n| *n > page_num);
+        let batch: Vec<ApiGitLabDiscussion> = decode(response)?;
+        discussions.extend(batch.into_iter().filter_map(ApiGitLabDiscussion::into_discussion));
+        match next {
+            Some(n) if n <= 6 => page_num = n,
+            _ => return Ok(discussions),
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn gitlab_pr_list(
+    app: tauri::AppHandle,
+    target: Target,
+    query: crate::pull_requests::PullRequestQuery,
+) -> Result<crate::pull_requests::PullRequestPage> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let state = app.state::<GitLab>();
+        let api = ProjectApi::new(&state, &target)?;
+        let page_num = query.page.max(1);
+        let gl_state = match crate::pull_requests::normalize_pr_query_state(&query.state) {
+            "open" => "opened",
+            other => other,
+        };
+        let mut params = vec![
+            ("state", gl_state.into()),
+            ("with_labels_details", "true".into()),
+            ("order_by", "updated_at".into()),
+            ("sort", "desc".into()),
+            ("per_page", "30".into()),
+            ("page", page_num.to_string()),
+        ];
+        if !query.search.trim().is_empty() {
+            params.push(("search", query.search.trim().to_owned()));
+        }
+        if !query.author.trim().is_empty() {
+            params.push(("author_username", query.author.trim().to_owned()));
+        }
+        let reviewer = query.reviewer.trim();
+        if reviewer == "__none__" {
+            params.push(("reviewer_id", "None".into()));
+        } else if !reviewer.is_empty() {
+            params.push(("reviewer_username", reviewer.to_owned()));
+        }
+        let (src_branch, dst_branch, _) =
+            crate::pull_requests::parse_branch_filter(&query.branch);
+        if let Some(branch) = src_branch {
+            params.push(("source_branch", branch.to_owned()));
+        } else if let Some(branch) = dst_branch {
+            params.push(("target_branch", branch.to_owned()));
+        }
+        let response = api.request("GET", &["merge_requests"], &params, None)?;
+        let next_page = response
+            .headers
+            .get("x-next-page")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|n| *n > 0);
+        let parsed: Vec<ApiGitLabMergeRequest> = decode(response)?;
+        let items = parsed
+            .into_iter()
+            .map(|item| item.into_summary_and_body().0)
+            .filter(|item| crate::pull_requests::matches_branch_filter(item, &query.branch))
+            .collect();
+        Ok(crate::pull_requests::PullRequestPage { items, next_page })
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn gitlab_pr_detail(
+    app: tauri::AppHandle,
+    target: Target,
+    number: u64,
+) -> Result<crate::pull_requests::PullRequestDetail> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if number == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let state = app.state::<GitLab>();
+        let api = ProjectApi::new(&state, &target)?;
+        let iid = number.to_string();
+        let (mr_res, discussions_res) = thread::scope(|scope| {
+            let mr = scope.spawn(|| {
+                let query = vec![("with_labels_details", "true".into())];
+                decode::<ApiGitLabMergeRequest>(api.request(
+                    "GET",
+                    &["merge_requests", &iid],
+                    &query,
+                    None,
+                )?)
+            });
+            let discussions = scope.spawn(|| list_gitlab_mr_discussions(&api, number));
+            let join = |_: Box<dyn std::any::Any + Send>| ApiError::new("internal");
+            (
+                mr.join().map_err(join).and_then(|r| r),
+                discussions.join().map_err(join).and_then(|r| r),
+            )
+        });
+        let (pull_request, body) = mr_res?.into_summary_and_body();
+        let discussions = discussions_res?;
+        Ok(crate::pull_requests::PullRequestDetail {
+            pull_request,
+            body,
+            discussions,
+        })
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn gitlab_pr_comment_create(
+    app: tauri::AppHandle,
+    target: Target,
+    number: u64,
+    body: String,
+    discussion_id: Option<String>,
+) -> Result<crate::pull_requests::PullRequestComment> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if number == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let Some(body) = crate::pull_requests::validate_comment_body(&body) else {
+            return Err(ApiError::new("invalid_request"));
+        };
+        let state = app.state::<GitLab>();
+        let api = ProjectApi::new(&state, &target)?;
+        let iid = number.to_string();
+        let payload = serde_json::json!({ "body": body });
+        if let Some(did) = discussion_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+            if !valid_discussion_id(&did) {
+                return Err(ApiError::new("invalid_request"));
+            }
+            let note: ApiGitLabDiscussionNote = decode(api.request(
+                "POST",
+                &["merge_requests", &iid, "discussions", &did, "notes"],
+                &[],
+                Some(&payload),
+            )?)?;
+            return Ok(note.into_comment(Some(did)));
+        }
+        let discussion: ApiGitLabDiscussion = decode(api.request(
+            "POST",
+            &["merge_requests", &iid, "discussions"],
+            &[],
+            Some(&payload),
+        )?)?;
+        let did = discussion.id;
+        let note = discussion
+            .notes
+            .into_iter()
+            .next()
+            .ok_or_else(|| ApiError::new("invalid_response"))?;
+        Ok(note.into_comment(Some(did)))
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn gitlab_pr_comment_update(
+    app: tauri::AppHandle,
+    target: Target,
+    number: u64,
+    comment_id: u64,
+    body: String,
+) -> Result<crate::pull_requests::PullRequestComment> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if number == 0 || comment_id == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let Some(body) = crate::pull_requests::validate_comment_body(&body) else {
+            return Err(ApiError::new("invalid_request"));
+        };
+        let state = app.state::<GitLab>();
+        let api = ProjectApi::new(&state, &target)?;
+        let iid = number.to_string();
+        let nid = comment_id.to_string();
+        let payload = serde_json::json!({ "body": body });
+        let note: ApiGitLabDiscussionNote = decode(api.request(
+            "PUT",
+            &["merge_requests", &iid, "notes", &nid],
+            &[],
+            Some(&payload),
+        )?)?;
+        Ok(note.into_comment(None))
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn gitlab_pr_comment_delete(
+    app: tauri::AppHandle,
+    target: Target,
+    number: u64,
+    comment_id: u64,
+) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if number == 0 || comment_id == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let state = app.state::<GitLab>();
+        let api = ProjectApi::new(&state, &target)?;
+        let iid = number.to_string();
+        let nid = comment_id.to_string();
+        api.request("DELETE", &["merge_requests", &iid, "notes", &nid], &[], None)?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+const MAX_UPLOAD_BYTES: usize = 10 * 1024 * 1024;
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct UploadedFile {
+    #[serde(default)]
+    pub alt: String,
+    pub url: String,
+    pub markdown: String,
+}
+
+fn sanitize_upload_filename(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '"' | '\\' | ';' | '/'))
+        .take(120)
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "attachment.bin".into()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+#[tauri::command]
+pub async fn gitlab_pr_upload_file(
+    app: tauri::AppHandle,
+    target: Target,
+    filename: String,
+    bytes: Vec<u8>,
+) -> Result<UploadedFile> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if bytes.is_empty() || bytes.len() > MAX_UPLOAD_BYTES {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let state = app.state::<GitLab>();
+        let api = ProjectApi::new(&state, &target)?;
+        if let Some(error) = state
+            .auth_errors
+            .lock()
+            .map_err(|_| ApiError::new("internal"))?
+            .get(api.instance.as_str())
+        {
+            return Err(error.clone());
+        }
+        if let Some(until) = state
+            .cooldowns
+            .lock()
+            .map_err(|_| ApiError::new("internal"))?
+            .get(api.instance.as_str())
+        {
+            if let Ok(left) = until.duration_since(SystemTime::now()) {
+                return Err(ApiError {
+                    code: "rate_limit".into(),
+                    retry_after: Some(left.as_secs() + 1),
+                    reason: None,
+                });
+            }
+        }
+        let Some(tok) = token(&state, &api.instance)? else {
+            return Err(ApiError::new("glab_auth"));
+        };
+        let safe_name = sanitize_upload_filename(&filename);
+        let nonce = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let boundary = format!("----GitillaUploadBoundary{nonce:x}");
+        let mut payload = Vec::with_capacity(bytes.len() + 256);
+        payload.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{safe_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        payload.extend_from_slice(&bytes);
+        payload.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+        let url = endpoint(&api.instance, &["projects", &api.project, "uploads"]);
+        let agent = state.upload_http.get_or_init(|| {
+            ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(60)))
+                .max_redirects(0)
+                .http_status_as_error(false)
+                .tls_config(
+                    ureq::tls::TlsConfig::builder()
+                        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                        .build(),
+                )
+                .build()
+                .into()
+        });
+        let content_type = format!("multipart/form-data; boundary={boundary}");
+        let mut response = agent
+            .post(url.as_str())
+            .header("PRIVATE-TOKEN", &tok)
+            .header("Content-Type", &content_type)
+            .send(&payload[..])
+            .map_err(|_| ApiError::new("network"))?;
+        let status = response.status().as_u16();
+        if status == 401 {
+            state
+                .tokens
+                .lock()
+                .map_err(|_| ApiError::new("internal"))?
+                .remove(api.instance.as_str());
+        }
+        let headers = response
+            .headers()
+            .iter()
+            .filter_map(|(k, v)| Some((k.as_str().to_ascii_lowercase(), v.to_str().ok()?.to_owned())))
+            .collect();
+        let (body, truncated) = read_cli_stdout(response.body_mut().as_reader())
+            .map_err(|_| ApiError::new("network"))?;
+        let checked = check_response(
+            Response {
+                status,
+                headers,
+                body,
+                truncated,
+            },
+            &state,
+            &api.instance,
+            None,
+        );
+        if let Err(error) = &checked {
+            if error.code == "unauthorized" {
+                state
+                    .auth_errors
+                    .lock()
+                    .map_err(|_| ApiError::new("internal"))?
+                    .insert(api.instance.to_string(), error.clone());
+            }
+        }
+        decode(checked?)
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gitlab_merge_requests_and_discussions_normalize_correctly() {
+        let raw_mr = serde_json::json!({
+            "iid": 142,
+            "title": "Add MR comments",
+            "state": "opened",
+            "draft": true,
+            "description": "MR body",
+            "source_branch": "feat/mr-comments",
+            "target_branch": "main",
+            "source_project_id": 10,
+            "target_project_id": 10,
+            "sha": "deadbeef",
+            "author": { "username": "marco", "name": "Marco" },
+            "reviewers": [{ "username": "elena", "name": "Elena" }],
+            "labels": [{ "name": "review", "color": "#0a84ff" }],
+            "user_notes_count": 3,
+            "created_at": "2026-12-20T10:00:00Z",
+            "updated_at": "2026-12-21T10:00:00Z",
+            "web_url": "https://gitlab.example/team/project/-/merge_requests/142"
+        });
+        let mr: ApiGitLabMergeRequest = serde_json::from_value(raw_mr).unwrap();
+        let (summary, body) = mr.into_summary_and_body();
+        assert_eq!(summary.number, 142);
+        assert_eq!(summary.state, "open");
+        assert!(summary.draft);
+        assert_eq!(summary.source_branch, "feat/mr-comments");
+        assert_eq!(summary.reviewers.len(), 1);
+        assert_eq!(summary.reviewers[0].username, "elena");
+        assert_eq!(body, "MR body");
+
+        let raw_discussions = serde_json::json!([
+            {
+                "id": "disc-sys",
+                "individual_note": true,
+                "notes": [{ "id": 1, "body": "assigned to @elena", "created_at": "2026-12-20T10:01:00Z", "system": true }]
+            },
+            {
+                "id": "disc-1",
+                "individual_note": false,
+                "notes": [
+                    { "id": 2, "author": { "username": "elena" }, "body": "Looks good!", "created_at": "2026-12-20T10:05:00Z", "system": false, "resolvable": true, "resolved": false }
+                ]
+            }
+        ]);
+        let parsed: Vec<ApiGitLabDiscussion> = serde_json::from_value(raw_discussions).unwrap();
+        let discussions: Vec<_> = parsed.into_iter().filter_map(ApiGitLabDiscussion::into_discussion).collect();
+        assert_eq!(discussions.len(), 1);
+        assert_eq!(discussions[0].id, "disc-1");
+        assert!(discussions[0].can_reply);
+        assert_eq!(discussions[0].notes[0].discussion_id.as_deref(), Some("disc-1"));
+        assert!(valid_discussion_id("abc123-def_456"));
+        assert!(!valid_discussion_id("../bad"));
+    }
 
     #[test]
     fn gitlab_issues_and_notes_normalize_correctly() {
