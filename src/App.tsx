@@ -1,5 +1,5 @@
 import { useI18n } from "./i18n";
-import { FeatureTour, TourInvite, StartTour, shouldInvite, dismissTour } from "./FeatureTour";
+import { FeatureTour, TourInvite, StartTour, shouldOfferTourInvite, dismissTour } from "./FeatureTour";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import "./App.css";
@@ -117,8 +117,18 @@ function App() {
     return () => window.removeEventListener("keydown", keys, true);
   }, []);
   const [preferences] = useState(loadRepositoryPreferences);
+  const [startupReady, setStartupReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void whenStartupAnimationDone().then(() => { if (active) setStartupReady(true); });
+    return () => { active = false; };
+  }, []);
   const [tour, setTour] = useState<"invite" | "active" | null>(() =>
-    !preferences.recent.length && !preferences.session.paths.length && shouldInvite() ? "invite" : null);
+    shouldOfferTourInvite({
+      recentCount: preferences.recent.length,
+      sessionCount: preferences.session.paths.length,
+      sandbox: !!import.meta.env.VITE_GITILLA_SANDBOX,
+    }) ? "invite" : null);
   const tourRef = useRef(tour);
   tourRef.current = tour;
   const tourReturnFocus = useRef<HTMLElement | null>(null);
@@ -891,7 +901,6 @@ function App() {
         {session.tabs.map((tab, index) => { const familyKey = tabKeyFor(tab, index); return <div id={`repository-panel-${index}`} key={familyKey} className="repository-workspace" role="tabpanel" aria-labelledby={`repository-tab-${index}`} hidden={showOpen || session.activePath !== tab.repository.path}>
           <Suspense fallback={<div role="status">{t("common.loading")}</div>}>
             <RepositoryWorkspace familyKey={familyKey} groupViewOpen={groupViewOpen} onGroupViewChange={setGroupViewOpen} groupView={!showOpen && session.activePath === tab.repository.path ? <GroupPanel state={groups} tabs={session.tabs} activePath={session.activePath} busyPaths={busyPaths} revision={tab.revision} onSelect={selectGroupRepository} onSwitch={(id) => void switchGroup(id)} onNew={() => setGroupDialog({ group: null })} onEdit={(group) => setGroupDialog({ group })} onDelete={deleteGroup} onOperation={reportOperation} onRefreshPath={refreshRepository} /> : null} onTerminalStateChange={reportTerminals} active={!showOpen && tour !== "active" && session.activePath === tab.repository.path} onOperationChange={reportOperation} onStatusChange={reportStatus} onBranchChange={reportBranchChange} paletteCommands={paletteCommands} onAccountStateChange={reportAccountState} onSettings={openSettings} editorPreferences={editorPreferences} onSplitConnectorsChange={(splitConnectors) => setEditorPreferences((current) => ({ ...current, splitConnectors }))} onWordWrapChange={(wordWrap) => setEditorPreferences((current) => ({ ...current, wordWrap }))} commitPanelInMenu={panelPreferences.commitPanelInMenu} compactGraph={panelPreferences.compactGraph} headerToolbar={panelPreferences.singleRowHeader} gitAccounts={gitAccounts} repositoryPath={tab.repository.path} repositoryName={tab.rootName ?? tab.repository.name} initialBranch={tab.repository.branch} gitDir={tab.repository.gitDir} bare={tab.repository.bare} refreshRevision={tab.revision} onRefresh={() => refreshRepository(tab.repository.path)} onOpen={() => setShowOpen(true)} onOpenRepository={(target) => selectGroupRepository(target, true)} onOpenRepositoryInPlace={(target) => void openRecentInTab(target)} onSwitchWorktree={(target) => void switchWorktreeInTab(tab.repository.path, target)} onWorktreeRemoved={(removedPath, switchToPath) => void handleWorktreeRemoved(tab.repository.path, removedPath, switchToPath)} pipelineJump={pipelineJump?.repositoryPath === tab.repository.path ? pipelineJump : null} onPipelineJumpHandled={clearPipelineJump} />
-            {tour === "invite" && session.activePath === tab.repository.path && !showOpen && !restoring && !settingsOpen && !whatsNew && <TourInvite start={startTour} dismiss={closeTour} />}
           </Suspense>
         </div>; })}
         </FileViewProvider>}
@@ -902,6 +911,7 @@ function App() {
       {whatsNew && <WhatsNewDialog currentVersion={appUpdate.currentVersion} fromVersion={whatsNew.fromVersion} afterUpdate={whatsNew.afterUpdate} onClose={() => setWhatsNew(null)} />}
       <CommandPalette active={(showOpen || !repository) && !restoring && tour !== "active"} commands={buildStartCommands} />
       <Toasts />
+      {tour === "invite" && startupReady && !restoring && !settingsOpen && !whatsNew && !groupDialog && !pendingClose && <TourInvite start={startTour} dismiss={closeTour} />}
       {tour === "active" && <FeatureTour dismiss={closeTour} />}
     </div>
     </StartTour.Provider>

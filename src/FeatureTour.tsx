@@ -2,11 +2,12 @@ import { createContext, useEffect, useLayoutEffect, useRef, useState } from "rea
 import { useI18n } from "./i18n";
 import { modifierKey } from "./keyboard";
 import { Icon } from "./WorkspaceControls";
-import { tourStepMeta, tourSteps, type TourStep } from "./tourSteps";
+import { TOUR_COMPLETED_KEY, shouldOfferTourInvite, tourStepMeta, tourSteps, type TourStep } from "./tourSteps";
 import "./FeatureTour.css";
 
+export { shouldOfferTourInvite };
 export const StartTour = createContext<() => void>(() => {});
-const storageKey = "gitilla.tourCompleted";
+const storageKey = TOUR_COMPLETED_KEY;
 const highlightPad = 4;
 
 export function shouldInvite() {
@@ -19,19 +20,17 @@ export function dismissTour() {
 
 export function TourInvite({ start, dismiss }: { start: () => void; dismiss: () => void }) {
   const { t } = useI18n();
-  const invite = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    const outside = (event: PointerEvent) => { if (!invite.current?.contains(event.target as Node)) dismiss(); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") dismiss(); };
-    document.addEventListener("pointerdown", outside);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]")) dismiss();
+    };
     document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", escape);
     };
   }, [dismiss]);
   return (
-    <aside ref={invite} className="feature-tour tour-invite" aria-labelledby="invite-title">
+    <aside className="feature-tour tour-invite" aria-labelledby="invite-title">
       <div className="tour-content">
         <div className="tour-head">
           <span className="tour-glyph" aria-hidden="true"><Icon name="sparkles" size={15} /></span>
