@@ -54,15 +54,24 @@ pub struct AgentKeys {
     pub incomplete: bool,
 }
 
+fn windows_openssh_path(system_root: &str, name: &str) -> String {
+    let root = system_root.replace('\\', "/");
+    format!("{}/System32/OpenSSH/{name}.exe", root.trim_end_matches('/'))
+}
+
 /// OpenSSH program to run. On Windows the agent answers on a named pipe that only Microsoft's
 /// OpenSSH uses, not the `ssh` bundled with Git.
 pub(crate) fn program(name: &str) -> String {
-    let microsoft = format!("C:/Windows/System32/OpenSSH/{name}.exe");
-    if cfg!(windows) && Path::new(&microsoft).is_file() {
-        microsoft
-    } else {
-        name.to_owned()
+    if cfg!(windows) {
+        let root = std::env::var("SystemRoot")
+            .or_else(|_| std::env::var("WINDIR"))
+            .unwrap_or_else(|_| "C:/Windows".to_owned());
+        let microsoft = windows_openssh_path(&root, name);
+        if Path::new(&microsoft).is_file() {
+            return microsoft;
+        }
     }
+    name.to_owned()
 }
 
 /// Runs a program that must not hang: without input, and stopped after `timeout`.
@@ -740,6 +749,12 @@ pub(crate) mod tests {
         }
         assert!(certified_key("ssh-ed25519-cert-v01@openssh.com AAAA").is_none());
         assert!(certified_key(plain).is_none());
+    }
+
+    #[test]
+    fn windows_openssh_path_normalizes_system_root() {
+        assert_eq!(windows_openssh_path(r"C:\Windows\", "ssh"), "C:/Windows/System32/OpenSSH/ssh.exe");
+        assert_eq!(windows_openssh_path(r"D:\Win", "ssh-add"), "D:/Win/System32/OpenSSH/ssh-add.exe");
     }
 
     #[cfg(unix)]
