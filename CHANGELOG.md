@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Gitilla’s original software and documentation now use the [Apache License 2.0](LICENSE). [Branding terms](BRANDING.md) permit redistributing unchanged official packages. Earlier releases keep their original licenses.
+- Ending a bisect now checks the session before resetting and reports commits that may need a branch.
+
 ## [0.11.1] - 2026-12-28
 
 ### Added

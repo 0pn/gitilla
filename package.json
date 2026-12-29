@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.11.1",
   "description": "Fast, keyboard-friendly desktop Git client built with Tauri, React, and Rust",
-  "license": "GPL-3.0-only",
+  "license": "Apache-2.0",
   "homepage": "https://github.com/gitilla/gitilla",
   "repository": {
     "type": "git",

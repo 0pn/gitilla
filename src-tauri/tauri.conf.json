@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && node scripts/third-party-notices.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -29,6 +29,14 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "licenseFile": "../LICENSE",
+    "resources": {
+      "../LICENSE": "licenses/LICENSE",
+      "../BRANDING.md": "licenses/BRANDING.md",
+      "../licenses/": "licenses/",
+      "../src/assets/fonts/inter-OFL.txt": "licenses/inter-OFL.txt",
+      "../src/assets/fonts/jetbrains-mono-OFL.txt": "licenses/jetbrains-mono-OFL.txt"
+    },
     "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",

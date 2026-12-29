@@ -28,3 +28,6 @@ dist-ssr
 
 # Temporary FUSE mount files
 .fuse_hidden*
+
+# Generated from both dependency lockfiles by the desktop build
+/licenses/THIRD-PARTY.txt

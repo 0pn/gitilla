@@ -62,4 +62,6 @@ npm run check
 - Keep pull requests focused on a single bug fix or feature.
 - Describe the motivation, changes made, and how you tested them.
 - Include screenshots or short recordings for UI changes.
-- By contributing, you agree that your contributions will be licensed under the [GNU General Public License v3.0](LICENSE).
+- Submit original code and documentation under the [Apache License 2.0](LICENSE). Identify third-party material, its source and license in your pull request.
+- Review the [branding policy](BRANDING.md) before contributing artwork. Agree on terms for reserved assets separately.
+- If your pull request predates the license change, please confirm that your contribution can be included under Apache 2.0 before it is merged.

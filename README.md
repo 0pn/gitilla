@@ -34,7 +34,7 @@
     <img src="https://img.shields.io/github/v/release/gitilla/gitilla" alt="Latest Release" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0" />
+    <img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache 2.0" />
   </a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-555" alt="Platforms: macOS, Windows, Linux" />
 </p>
@@ -247,4 +247,13 @@ npm run check                               # Run all of the above
 
 ## License
 
-Gitilla is licensed under the [GNU General Public License v3.0](LICENSE).
+Gitilla’s original code, scripts, tests, documentation and website source are
+licensed under the [Apache License 2.0](LICENSE). Third-party components retain
+their own licenses. See [third-party notices](licenses/README.md).
+
+The Gitilla name, logos, product icons and promotional media are subject to
+[separate branding terms](BRANDING.md). You may redistribute official
+packages unchanged. Use your own product identity for independent builds
+and modified distributions unless separately authorized.
+
+Earlier releases retain the terms shipped with them.

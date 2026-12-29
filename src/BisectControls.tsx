@@ -9,13 +9,13 @@ export type BisectSession = {
   token: string; current: string; good: string; bad: string; hasGood: boolean; hasBad: boolean;
   noCheckout: boolean; result: string[]; log: string;
 };
-export type BisectAction = "start" | "good" | "bad" | "skip" | "next" | "replay" | "finish";
+export type BisectAction = "start" | "good" | "bad" | "skip" | "next" | "replay" | "finish" | "reset";
 export type BisectSubmit = (action: BisectAction, options?: Record<string, unknown>) => void;
 export type BisectView = { page: "start" | "replay" | "log" | "candidates" | "mark" | "run"; ids?: string[] };
 type Controls = { submit: BisectSubmit; open: (view: BisectView) => void; reveal: (id: string) => void };
 
-export function BisectBar({ session, controls, busy, onStop, onWorktree, changesShown }: {
-  session: BisectSession; controls: Controls; busy: boolean; onStop?: () => void; onWorktree: () => void; changesShown: boolean;
+export function BisectBar({ session, controls, busy, onWorktree, changesShown }: {
+  session: BisectSession; controls: Controls; busy: boolean; onWorktree: () => void; changesShown: boolean;
 }) {
   const { t } = useI18n();
   const { good, bad, current, result, hasGood, hasBad } = session;
@@ -38,7 +38,7 @@ export function BisectBar({ session, controls, busy, onStop, onWorktree, changes
       </>}
       {!changesShown && <button disabled={busy} onClick={onWorktree}>{t("operation.showChanges")}</button>}
       <button disabled={busy} onClick={() => controls.open({ page: result.length > 1 ? "candidates" : "log" })}>{t("bisect.details")}</button>
-      <button className={result.length ? "primary" : ""} disabled={busy} onClick={onStop}>{t("bisect.stop")}</button>
+      <button className={result.length ? "primary" : ""} disabled={busy} onClick={() => controls.submit("reset")}>{t("bisect.stop")}</button>
     </div>
   </section>;
 }

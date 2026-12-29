@@ -1,4 +1,4 @@
-use super::{CommitOperationState, head_id, read_state, state_path, valid_oid};
+use super::{CommitOperationState, read_state, state_path, valid_oid};
 use crate::repository::{ensure_idle, git, git_command, inspect_repository};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path};
@@ -42,7 +42,7 @@ pub(super) fn session(root: &Path) -> Result<Session, String> {
         .any(|name| name == format!("refs/bisect/{bad}"));
     let prefix = format!("refs/bisect/{good}-");
     let has_good = names.lines().any(|name| name.starts_with(&prefix));
-    let head = head_id(root)?;
+    let head = resolve(root, "HEAD")?;
     let alternate = fs::read_to_string(dir.join("BISECT_HEAD")).ok();
     let current = alternate.as_deref().unwrap_or(&head).trim().to_owned();
     let mut hash = Sha256::new();
@@ -133,6 +133,45 @@ fn valid_term(term: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
+// Keep only object names, never pass arbitrary replay text to Git. Reading
+// revisions on stdin also handles long sessions without platform argv limits.
+fn recovery_input(root: &Path, session: &Session) -> Result<String, String> {
+    let mut input = resolve(root, "HEAD")?;
+    input.push('\n');
+    for record in session.log.lines() {
+        let Some((_, fields)) = record
+            .strip_prefix("git bisect ")
+            .and_then(|s| s.split_once(' '))
+        else {
+            continue;
+        };
+        for oid in fields.split_whitespace().filter(|value| valid_oid(value)) {
+            input.push_str(oid);
+            input.push('\n');
+        }
+    }
+    Ok(input)
+}
+
+fn recoverable(root: &Path, input: &str) -> Vec<String> {
+    let revisions = [
+        "rev-list",
+        "--stdin",
+        "--not",
+        "HEAD",
+        "--branches",
+        "--remotes",
+        "--tags",
+    ];
+    match crate::repository::git_with_stdin(root, &revisions, input.as_bytes()) {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(String::from)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 pub(super) fn execute(
     root: &Path,
     action: &str,
@@ -143,10 +182,11 @@ pub(super) fn execute(
         .args(["--no-pager", "bisect"])
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0");
+    let mut recovery = None;
     let mut replay;
     if matches!(action, "start" | "replay") {
         ensure_idle(root)?;
-        if !options.token.is_empty() && head_id(root)? != options.token {
+        if !options.token.is_empty() && resolve(root, "HEAD")? != options.token {
             return Err(app_error!("bisect.changed"));
         }
         if action == "replay" {
@@ -207,9 +247,16 @@ pub(super) fn execute(
             return Err(app_error!("bisect.changed"));
         }
         match action {
-            "finish" if options.revisions.len() == 1 => {
-                let destination = resolve(root, &options.revisions[0])?;
-                return super::reset_bisect(root, Some(&destination));
+            "reset" | "finish" => {
+                command.arg("reset");
+                match (action, options.revisions.as_slice()) {
+                    ("finish", [target]) => {
+                        command.arg(resolve(root, target)?);
+                    }
+                    ("reset", []) => {}
+                    _ => return Err(app_error!("sequence.error.invalidOperation")),
+                }
+                recovery = Some(recovery_input(root, &current)?);
             }
             "good" => {
                 command.arg(&current.good);
@@ -225,7 +272,7 @@ pub(super) fn execute(
             }
             _ => return Err(app_error!("sequence.error.invalidOperation")),
         }
-        if action != "next" {
+        if recovery.is_none() && action != "next" {
             if options.revisions.is_empty() {
                 command.arg(&current.current);
             } else {
@@ -240,7 +287,7 @@ pub(super) fn execute(
         }
     }
     let output = crate::activity::output(root, &mut command).map_err(|e| e.to_string())?;
-    let state = read_state(root)?;
+    let mut state = read_state(root)?;
     if !output.status.success()
         && !(output.status.code() == Some(2)
             && state.bisect.as_ref().is_some_and(|s| s.result.len() > 1))
@@ -254,6 +301,9 @@ pub(super) fn execute(
             return Err(app_error!("bisect.checkoutBlocked"));
         }
         return Err(app_error!("bisect.failed", detail = detail.trim()));
+    }
+    if let Some(input) = recovery {
+        state.recovery_ids = recoverable(root, &input);
     }
     Ok(state)
 }
@@ -315,11 +365,17 @@ mod tests {
         let b = "fedcba9876543210fedcba9876543210fedcba98";
 
         assert_eq!(
-            parse_result(&format!("git bisect good {a}\n# first bad commit: [{b}] c3\n"), "bad"),
+            parse_result(
+                &format!("git bisect good {a}\n# first bad commit: [{b}] c3\n"),
+                "bad"
+            ),
             vec![b]
         );
         assert_eq!(
-            parse_result(&format!("git bisect good {a}\n# first 'bad' commit: [{b}] c3\n"), "bad"),
+            parse_result(
+                &format!("git bisect good {a}\n# first 'bad' commit: [{b}] c3\n"),
+                "bad"
+            ),
             vec![b]
         );
         assert_eq!(
@@ -338,6 +394,12 @@ mod tests {
             vec![b]
         );
         assert!(parse_result(&format!("# first 'bad commit: [{b}] malformed\n"), "bad").is_empty());
-        assert!(parse_result(&format!("# first 'other' commit: [{b}] wrong term\n"), "bad").is_empty());
+        assert!(
+            parse_result(
+                &format!("# first 'other' commit: [{b}] wrong term\n"),
+                "bad"
+            )
+            .is_empty()
+        );
     }
 }

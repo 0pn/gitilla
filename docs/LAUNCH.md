@@ -100,7 +100,7 @@ Suggested storyboard (record on `npm run sandbox` or a clean demo repo):
 
 ### X / Bluesky (short)
 
-> Built **Gitilla** — a free, open-source (GPL-3.0) desktop Git client in Tauri 2 + Rust (~4–6 MB installers on macOS, Windows, Linux `.deb`/`.rpm`).
+> Built **Gitilla** — a free, open-source (Apache 2.0) desktop Git client in Tauri 2 + Rust (~4–6 MB installers on macOS, Windows, Linux `.deb`/`.rpm`).
 >
 > Multi-lane commit graph, line-level staging, side-by-side conflict resolver, reusable Git workflows with dry-run preview, and GitLab pipeline alerts.
 >
@@ -108,7 +108,7 @@ Suggested storyboard (record on `npm run sandbox` or a clean demo repo):
 
 ### LinkedIn (longer)
 
-> Over the past months I’ve been building **Gitilla**, an open-source (GPL-3.0) desktop Git client for macOS, Windows, and Linux built with Tauri 2, React, TypeScript, and Rust.
+> Over the past months I’ve been building **Gitilla**, an open-source (Apache 2.0) desktop Git client for macOS, Windows, and Linux built with Tauri 2, React, TypeScript, and Rust.
 >
 > I wanted a fast, keyboard-friendly client built around the commit graph without Electron overhead or subscriptions. A few things I focused on:
 > - **Line-level staging, unstaging, and discard** in inline, split, and hunk diffs

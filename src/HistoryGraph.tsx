@@ -250,7 +250,7 @@ export const CommitGraph = memo(function CommitGraph({ branchMenuItems, onStashA
     return [
       ...(onCheckoutCommit ? [{ id: "checkout-commit", text: t("graph.menu.checkoutCommit"), enabled: !branchDisabled && commits.length === 1, action: () => onCheckoutCommit(id) }] : []),
       ...(onCreateBranch ? [{ id: "create-branch-here", text: t("graph.menu.createBranchHere"), enabled: !branchDisabled, action: () => onCreateBranch(id) }] : []),
-      ...(onTag ? [{ id: "create-tag-here", text: t("graph.menu.createTagHere"), enabled: !(tagDisabled ?? branchDisabled) && commits.length === 1, action: () => onTag(id) }] : []),
+      ...(onTag ? [{ id: "create-tag-here", text: t("graph.menu.createTagHere"), enabled: commits.length === 1 && (tagDisabled ?? branchDisabled) !== true, action: () => onTag(id) }] : []),
       ...(onCreateWorktree ? [{ id: "create-worktree", text: t("graph.menu.createWorktree"), items: [
         ...history.refs.filter((reference) => reference.target === id && (reference.kind === "local" || (reference.kind === "remote" && !reference.name.endsWith("/HEAD")))).map((reference) => ({ id: `create-worktree:${reference.kind}:${reference.name}`, text: t("worktrees.createFrom", { name: reference.name }), action: () => onCreateWorktree({ kind: reference.kind as "local" | "remote", name: reference.name }) })),
         { id: "create-worktree-here", text: t("graph.menu.createWorktreeHere"), enabled: commits.length === 1, action: () => onCreateWorktree({ kind: "commit", name: id }) },

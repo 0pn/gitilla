@@ -4,17 +4,18 @@ import { useI18n } from "./i18n";
 import { Icon } from "./WorkspaceControls";
 import "./Toasts.css";
 
-export type Toast = { id: number; text: string; title?: string; error?: boolean; keepOpen?: boolean; action?: { label: string; run: () => void } };
+export type Toast = { id: number; text: string; title?: string; error?: boolean; duration?: number | null; action?: { label: string; run: () => void } };
 let nextId = 0;
 let current: Toast[] = [];
 const listeners = new Set<(toasts: Toast[]) => void>();
 function publish(toasts: Toast[]) { current = toasts; listeners.forEach((listener) => listener(current)); }
 export function dismissToast(id: number) { publish(current.filter((toast) => toast.id !== id)); }
-/** One place for operation feedback; actions such as Undo stay available a little longer, errors and keepOpen stay until closed. */
+/** A null duration allows recovery details to remain available for copying. */
 export function showToast(toast: Omit<Toast, "id">) {
   const id = ++nextId;
   publish([...current.slice(-2), { ...toast, id }]);
-  if (!toast.error && !toast.keepOpen) window.setTimeout(() => dismissToast(id), toast.action ? 8000 : 3000);
+  const timeout = toast.error ? null : toast.duration === undefined ? (toast.action ? 8000 : 3000) : toast.duration;
+  if (timeout !== null) window.setTimeout(() => dismissToast(id), timeout);
   return id;
 }
 

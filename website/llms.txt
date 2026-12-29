@@ -1,11 +1,11 @@
 # Gitilla
 
-> Gitilla is a free, open-source (GPL-3.0) native desktop Git GUI client built with Tauri 2, React, TypeScript, and Rust for macOS, Windows, and Linux. It is designed for developers who work in the commit graph and want line-level staging, interactive Git bisect with isolated worktrees, a built-in side-by-side merge conflict resolver, reusable multi-step Git workflows, and GitHub, GitLab, Forgejo & Gitea pipeline and PR integration without Electron overhead, accounts, or telemetry.
+> Gitilla is a free, open-source (Apache 2.0) native desktop Git GUI client built with Tauri 2, React, TypeScript, and Rust for macOS, Windows, and Linux. It is designed for developers who work in the commit graph and want line-level staging, interactive Git bisect with isolated worktrees, a built-in side-by-side merge conflict resolver, reusable multi-step Git workflows, and GitHub, GitLab, Forgejo & Gitea pipeline and PR integration without Electron overhead, accounts, or telemetry.
 
 ## Quick Facts
 
 - **Category:** Desktop Git GUI Client (DeveloperApplication)
-- **License:** GPL-3.0 (free and open source)
+- **License:** Apache 2.0 (free and open source)
 - **Latest release:** <!-- AUTO:LLMS_VERSION -->v0.7.7 (2026-12-18)<!-- /AUTO:LLMS_VERSION -->
 - **Platforms:** macOS (Apple Silicon arm64 & Intel x64), Windows (x64), Linux (x64 `.deb`, `.rpm`, `.AppImage`)
 - **Architecture:** Tauri 2 + Rust (native OS webview, no Electron/Chromium bundle)
@@ -74,4 +74,6 @@ Runtime requirement: `git` available in `PATH`.
 - [Homebrew Tap](https://github.com/gitilla/homebrew-tap)
 - [Changelog](https://github.com/gitilla/gitilla/blob/main/CHANGELOG.md)
 - [Install Script](https://github.com/gitilla/gitilla/blob/main/install.sh)
-- [License (GPL-3.0)](https://github.com/gitilla/gitilla/blob/main/LICENSE)
+- [License (Apache 2.0)](https://github.com/gitilla/gitilla/blob/main/LICENSE)
+
+- [Branding and redistribution](https://github.com/gitilla/gitilla/blob/main/BRANDING.md)

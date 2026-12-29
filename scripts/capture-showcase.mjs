@@ -223,7 +223,7 @@ function buildOgImage() {
       <div class="meta">
         <span class="pill">macOS · Windows · Linux</span>
         <span class="pill">Tauri 2 + Rust</span>
-        <span class="pill">GPL-3.0</span>
+        <span class="pill">Apache 2.0</span>
       </div>
       <div class="lanes" aria-hidden="true">
         <span class="lane-dot" style="background:#e9a23b"></span>
