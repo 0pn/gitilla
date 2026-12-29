@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Gitilla’s original software and documentation now use the [Apache License 2.0](LICENSE). [Branding terms](BRANDING.md) permit redistributing unchanged official packages. Earlier releases keep their original licenses.
 - Ending a bisect now checks the session before resetting and reports commits that may need a branch.
 
+### Added
+
+- **Local SSH agents in Git accounts**: an account can use the keys held by the SSH agents on the computer instead of a private key file. Gitilla lists the keys of every agent it finds and connects through the one that holds the chosen key, or follows the SSH configuration if none is chosen. The chosen key is used also when Git runs in a terminal. If no agent has that key, the operation stops instead of signing in with another one.
+
 ## [0.11.1] - 2026-12-28
 
 ### Added
