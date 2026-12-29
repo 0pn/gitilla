@@ -103,13 +103,114 @@ export function compareSemver(a: string | null | undefined, b: string | null | u
 
 function sectionKind(heading: string): ChangelogSectionKind {
   switch (heading.trim().toLowerCase()) {
-    case "added": return "added";
-    case "changed": return "changed";
-    case "fixed": return "fixed";
-    case "removed": return "removed";
-    case "security": return "security";
-    default: return "other";
+    case "added":
+    case "new":
+    case "features":
+    case "highlights":
+      return "added";
+    case "changed":
+    case "improved":
+    case "improvements":
+      return "changed";
+    case "fixed":
+    case "fixes":
+    case "bug fixes":
+      return "fixed";
+    case "removed":
+      return "removed";
+    case "security":
+      return "security";
+    default:
+      return "other";
   }
+}
+
+function parseReleaseSections(lines: string[], allowLevel2Sections = false): ChangelogSection[] {
+  const sections: ChangelogSection[] = [];
+  let currentSection: ChangelogSection | null = null;
+  let bodyFence = false;
+  const headingPattern = allowLevel2Sections ? /^#{2,3}\s+(.+?)\s*$/ : SECTION_RE;
+  const bulletPattern = allowLevel2Sections ? /^[-*]\s+(.+)$/ : TOP_BULLET_RE;
+  const subBulletPattern = allowLevel2Sections ? /^(?: {2,}|\t+)[-*]\s+(.+)$/ : SUB_BULLET_RE;
+
+  for (const line of lines) {
+    if (FENCE_RE.test(line)) {
+      bodyFence = !bodyFence;
+      continue;
+    }
+    if (bodyFence) continue;
+
+    const secMatch = headingPattern.exec(line);
+    if (secMatch) {
+      const heading = secMatch[1].trim();
+      // Skip duplicate version heading inside incoming GitHub release bodies.
+      if (allowLevel2Sections && /^v?\d+\.\d+\.\d+/.test(heading.replace(/^\[|\]$/g, ""))) continue;
+      currentSection = { heading, kind: sectionKind(heading), items: [] };
+      sections.push(currentSection);
+      continue;
+    }
+
+    const subMatch = subBulletPattern.exec(line);
+    if (subMatch && currentSection && currentSection.items.length > 0) {
+      currentSection.items[currentSection.items.length - 1].subitems.push(subMatch[1].trim());
+      continue;
+    }
+
+    const topMatch = bulletPattern.exec(line);
+    if (topMatch) {
+      if (!currentSection) {
+        currentSection = { heading: "Changes", kind: "other", items: [] };
+        sections.push(currentSection);
+      }
+      currentSection.items.push({ text: topMatch[1].trim(), subitems: [] });
+      continue;
+    }
+
+    const trimmed = line.trim();
+    if (trimmed && currentSection && currentSection.items.length > 0) {
+      const last = currentSection.items[currentSection.items.length - 1];
+      if (last.subitems.length > 0) {
+        last.subitems[last.subitems.length - 1] += ` ${trimmed}`;
+      } else {
+        last.text += ` ${trimmed}`;
+      }
+    }
+  }
+
+  return sections.filter((section) => section.items.length > 0);
+}
+
+/**
+ * Converts Tauri updater / GitHub release body Markdown into a structured ChangelogRelease
+ * so incoming updates render with the exact same editorial layout as bundled releases.
+ */
+export function parseIncomingReleaseNotes(version: string, notes: string | null | undefined): ChangelogRelease | null {
+  const clean = normalizeVersion(version);
+  if (!clean) return null;
+  const raw = String(notes ?? "").replace(/\r\n?/g, "\n").trim();
+  const lines = raw ? raw.split("\n") : [];
+  let sections = parseReleaseSections(lines, true);
+
+  if (sections.length === 0 && raw) {
+    const paragraphs = raw
+      .split(/\n{2,}/)
+      .map((block) => block.replace(/\n+/g, " ").trim())
+      .filter((block) => block && !/^#{1,6}\s+/.test(block));
+    if (paragraphs.length > 0) {
+      sections = [{
+        heading: "Changes",
+        kind: "other",
+        items: paragraphs.map((text) => ({ text, subitems: [] })),
+      }];
+    }
+  }
+
+  return {
+    version: clean,
+    tag: `v${clean}`,
+    date: null,
+    sections,
+  };
 }
 
 /**
@@ -151,53 +252,7 @@ export function parseChangelog(markdown: string): ChangelogRelease[] {
   const parsed: ChangelogRelease[] = [];
   for (const entry of rawReleases) {
     if (/^unreleased$/i.test(entry.rawVersion)) continue;
-    const sections: ChangelogSection[] = [];
-    let currentSection: ChangelogSection | null = null;
-    let bodyFence = false;
-
-    for (const line of entry.lines) {
-      if (FENCE_RE.test(line)) {
-        bodyFence = !bodyFence;
-        continue;
-      }
-      if (bodyFence) continue;
-
-      const secMatch = SECTION_RE.exec(line);
-      if (secMatch) {
-        const heading = secMatch[1].trim();
-        currentSection = { heading, kind: sectionKind(heading), items: [] };
-        sections.push(currentSection);
-        continue;
-      }
-
-      const subMatch = SUB_BULLET_RE.exec(line);
-      if (subMatch && currentSection && currentSection.items.length > 0) {
-        currentSection.items[currentSection.items.length - 1].subitems.push(subMatch[1].trim());
-        continue;
-      }
-
-      const topMatch = TOP_BULLET_RE.exec(line);
-      if (topMatch) {
-        if (!currentSection) {
-          currentSection = { heading: "Changes", kind: "other", items: [] };
-          sections.push(currentSection);
-        }
-        currentSection.items.push({ text: topMatch[1].trim(), subitems: [] });
-        continue;
-      }
-
-      const trimmed = line.trim();
-      if (trimmed && currentSection && currentSection.items.length > 0) {
-        const last = currentSection.items[currentSection.items.length - 1];
-        if (last.subitems.length > 0) {
-          last.subitems[last.subitems.length - 1] += ` ${trimmed}`;
-        } else {
-          last.text += ` ${trimmed}`;
-        }
-      }
-    }
-
-    const nonEmpty = sections.filter((section) => section.items.length > 0);
+    const nonEmpty = parseReleaseSections(entry.lines, false);
     if (nonEmpty.length === 0) continue;
 
     parsed.push({
