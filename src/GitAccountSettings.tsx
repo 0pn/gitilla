@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { isActiveGitAccount, type GitAccount, type RepositoryGitAccount, type SshAgentKey } from "./gitAccounts";
+import { isActiveGitAccount, sshAgentKeyLabel, type GitAccount, type RepositoryGitAccount, type SshAgentKey, type SshAgentKeys } from "./gitAccounts";
 import { useI18n } from "./i18n";
 import { Icon } from "./WorkspaceControls";
 import "./GitAccountSettings.css";
@@ -12,17 +12,29 @@ export default function GitAccountSettings({ accounts, current, onChange }: { ac
   const [error, setError] = useState("");
   const [agentKeys, setAgentKeys] = useState<SshAgentKey[] | null>(null);
   const [agentError, setAgentError] = useState("");
+  const [agentsLeft, setAgentsLeft] = useState<"" | "waiting" | "silent">("");
+  const [agentRequest, setAgentRequest] = useState(0);
   const usesAgent = !!draft?.sshAgent;
   useEffect(() => {
     if (!usesAgent) return;
     let active = true;
-    setAgentKeys(null); setAgentError("");
-    invoke<SshAgentKey[]>("ssh_agent_keys")
-      .then((keys) => { if (active) setAgentKeys(keys); })
-      .catch((cause) => { if (active) { setAgentKeys([]); setAgentError(String(cause)); } });
+    // The keys found right away can be chosen while the slower agents are still waited for.
+    async function load() {
+      try {
+        let found = await invoke<SshAgentKeys>("ssh_agent_keys", { wait: false });
+        if (active && found.incomplete) {
+          setAgentKeys(found.keys); setAgentsLeft("waiting");
+          found = await invoke<SshAgentKeys>("ssh_agent_keys", { wait: true });
+        }
+        if (active) { setAgentKeys(found.keys); setAgentsLeft(found.incomplete ? "silent" : ""); }
+      } catch (cause) { if (active) { setAgentKeys((keys) => keys ?? []); setAgentsLeft(""); setAgentError(String(cause)); } }
+    }
+    setAgentKeys(null); setAgentError(""); setAgentsLeft("");
+    void load();
     return () => { active = false; };
-  }, [usesAgent]);
-  const keyLabel = (account: GitAccount) => account.sshAgent ? t("accounts.sshAgentInUse") : account.sshKeyPath || t("accounts.noKeySelected");
+  }, [usesAgent, agentRequest]);
+  const agentKeyName = (publicKey?: string) => { const key = agentKeys?.find((entry) => entry.publicKey === publicKey); return key && sshAgentKeyLabel(key, agentKeys ?? []); };
+  const keyLabel = (account: GitAccount) => account.sshAgent ? account.sshAgentKey && account.sshAgentKeyName ? t("accounts.sshAgentNamedKey", { name: account.sshAgentKeyName }) : t("accounts.sshAgentInUse") : account.sshKeyPath || t("accounts.noKeySelected");
   async function chooseKey() {
     try {
       const path = await invoke<string | null>("select_ssh_key", { language });
@@ -42,7 +54,7 @@ export default function GitAccountSettings({ accounts, current, onChange }: { ac
     {draft && <form className="git-account-editor" onSubmit={(event) => {
       event.preventDefault();
       if (!draft.name.trim() || !draft.email.trim()) return;
-      const saved = { ...draft, name: draft.name.trim(), email: draft.email.trim(), ...(draft.sshAgent ? { sshKeyPath: "" } : { sshAgentKey: undefined }) };
+      const saved = { ...draft, name: draft.name.trim(), email: draft.email.trim(), ...(draft.sshAgent ? { sshKeyPath: "", sshAgentKeyName: agentKeyName(draft.sshAgentKey) ?? draft.sshAgentKeyName } : { sshAgentKey: undefined, sshAgentKeyName: undefined }) };
       onChange(accounts.some((account) => account.id === saved.id) ? accounts.map((account) => account.id === saved.id ? saved : account) : [...accounts, saved]);
       setDraft(null); setError("");
     }}>
@@ -51,12 +63,13 @@ export default function GitAccountSettings({ accounts, current, onChange }: { ac
       <label>{t("accounts.authorEmail")}<input type="email" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} required /></label>
       <label className="git-account-ssh-https"><input type="checkbox" checked={usesAgent} onChange={(event) => setDraft({ ...draft, sshAgent: event.target.checked })} /><span><strong>{t("accounts.sshAgent")}</strong><small>{t("accounts.sshAgentHint")}</small></span></label>
       {usesAgent ? <div className="git-account-agent-key">
-        <label>{t("accounts.sshAgentKey")}<select className="settings-select" disabled={!agentKeys} value={draft.sshAgentKey ?? ""} onChange={(event) => setDraft({ ...draft, sshAgentKey: event.target.value })}>
+        <div className="git-account-agent-row"><label>{t("accounts.sshAgentKey")}<select className="settings-select" disabled={!agentKeys} value={draft.sshAgentKey ?? ""} onChange={(event) => setDraft({ ...draft, sshAgentKey: event.target.value, sshAgentKeyName: agentKeyName(event.target.value) })}>
           <option value="">{t("accounts.sshAgentAnyKey")}</option>
-          {agentKeys?.map((key) => <option key={key.publicKey} value={key.publicKey}>{key.name}</option>)}
-          {draft.sshAgentKey && !agentKeys?.some((key) => key.publicKey === draft.sshAgentKey) && <option value={draft.sshAgentKey}>{t("accounts.sshAgentSavedKey")}</option>}
-        </select></label>
-        {!agentKeys ? <p role="status">{t("common.pleaseWait")}</p> : agentError ? <p className="git-account-error" role="alert">{message(agentError)}</p> : !agentKeys.length && <p role="status">{t("accounts.sshAgentEmpty")}</p>}
+          {agentKeys?.map((key) => <option key={key.publicKey} value={key.publicKey}>{sshAgentKeyLabel(key, agentKeys)}</option>)}
+          {draft.sshAgentKey && !agentKeys?.some((key) => key.publicKey === draft.sshAgentKey) && <option value={draft.sshAgentKey}>{!agentKeys || agentsLeft === "waiting" ? draft.sshAgentKeyName ?? t("common.pleaseWait") : draft.sshAgentKeyName ? t("accounts.sshAgentSavedNamedKey", { name: draft.sshAgentKeyName }) : t("accounts.sshAgentSavedKey")}</option>}
+        </select></label><button type="button" disabled={!agentKeys || agentsLeft === "waiting"} aria-label={t("accounts.sshAgentRefresh")} title={t("accounts.sshAgentRefresh")} onClick={() => setAgentRequest((value) => value + 1)}><Icon name="refresh-cw" size={14} /></button></div>
+        {!agentKeys ? <p role="status">{t("common.pleaseWait")}</p> : agentError ? <p className="git-account-error" role="alert">{message(agentError)}</p> : agentsLeft ? <p role="status">{t(agentsLeft === "waiting" ? "accounts.sshAgentWaiting" : "accounts.sshAgentSilent")}</p> : !agentKeys.length && <p role="status">{t("accounts.sshAgentEmpty")}</p>}
+        {!draft.sshAgentKey && <p>{t("accounts.sshAgentAnyKeyHint")}</p>}
       </div> : <div className="git-account-key"><span>{t("accounts.sshPrivateKey")}</span><code title={draft.sshKeyPath || t("accounts.noKeySelected")}>{draft.sshKeyPath || t("accounts.noKeySelected")}</code><button type="button" onClick={() => void chooseKey()}>{t("accounts.chooseKey")}</button>{draft.sshKeyPath && <button type="button" onClick={() => setDraft({ ...draft, sshKeyPath: "" })}>{t("accounts.removeKey")}</button>}</div>}
       {(usesAgent || draft.sshKeyPath) && <label className="git-account-ssh-https"><input type="checkbox" checked={!!draft.sshForHttps} onChange={(event) => setDraft({ ...draft, sshForHttps: event.target.checked })} /><span><strong>{t("accounts.sshForHttps")}</strong><small>{t("accounts.sshForHttpsHint")}</small></span></label>}
       {!((usesAgent || draft.sshKeyPath) && draft.sshForHttps) && <p>{t("accounts.sshKeyHint")}</p>}

@@ -40,6 +40,8 @@ mod reword;
 mod sequencer;
 mod squash;
 mod ssh_agent;
+#[cfg(all(test, unix))]
+mod test_agent;
 mod staging;
 mod stash;
 mod tags;
@@ -1501,8 +1503,8 @@ async fn repository_git_account(
 }
 
 #[tauri::command]
-async fn ssh_agent_keys() -> Result<Vec<ssh_agent::AgentKey>, String> {
-    tauri::async_runtime::spawn_blocking(ssh_agent::keys)
+async fn ssh_agent_keys(wait: bool) -> Result<ssh_agent::AgentKeys, String> {
+    tauri::async_runtime::spawn_blocking(move || ssh_agent::keys(wait))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -1513,7 +1515,7 @@ async fn repository_apply_git_account(
     path: String,
     account: Option<git_identity::GitAccount>,
 ) -> Result<(), String> {
-    let agent_keys = app.path().app_config_dir().map_err(|e| e.to_string())?.join("ssh-agent-keys");
+    let agent_keys = app.path().app_config_dir().map_err(|e| e.to_string())?.join(ssh_agent::KEY_FOLDER);
     tauri::async_runtime::spawn_blocking(move || {
         git_identity::apply_account(std::path::Path::new(&path), account.as_ref(), &agent_keys)
     })
@@ -2038,6 +2040,7 @@ async fn workflows_abort(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub use credentials::askpass_main;
+pub use ssh_agent::connect_main;
 
 pub fn run() {
     let builder = tauri::Builder::default();

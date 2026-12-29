@@ -847,6 +847,9 @@ test('main account selector displays the actual identity and keeps it visible af
   assert.match(settings, /In uso in questo repository/);
   assert.match(settings, /class="account-in-use"/);
   assert.doesNotMatch(settings, /Identità Git predefinita|Default Git identity|<input/);
+  const agent = renderToStaticMarkup(createElement(GitAccountSettings, { accounts: [{ ...accounts[0], sshKeyPath: '', sshAgent: true, sshAgentKey: 'ssh-rsa AAAA', sshAgentKeyName: 'Work key' }, { ...accounts[1], sshKeyPath: '', sshAgent: true }], current: null, onChange() {} }));
+  assert.match(agent, />Agente SSH locale: Work key</);
+  assert.match(agent, />Agente SSH locale</);
 });
 
 test('OpenRouter asks for a key in a password field and hides the reasoning row', async () => {

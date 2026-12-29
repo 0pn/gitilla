@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **Local SSH agent in Git accounts**: an account can use the keys held by 1Password, ssh-agent or another SSH agent instead of a private key file, with an optional choice of which key to use. On macOS and Linux, 1Password's agent is found even when `SSH_AUTH_SOCK` is not set.
+- **Local SSH agents in Git accounts**: an account can use the keys held by the SSH agents on the computer instead of a private key file. Gitilla lists the keys of every agent it finds and connects through the one that holds the chosen key, or follows the SSH configuration if none is chosen. The chosen key is used also when Git runs in a terminal. If no agent has that key, the operation stops instead of signing in with another one.
 
 ## [0.11.1] - 2026-12-28
 
