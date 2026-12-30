@@ -43,7 +43,7 @@ button { cursor: pointer; border: 1px solid var(--border); border-radius: var(--
 button:hover:enabled { background: var(--border); }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-main { width: 100%; min-height: 0; max-width: 900px; margin: 0 auto; padding: 48px 28px 24px; overflow: auto; overscroll-behavior: contain; }
+main { width: 100%; min-height: 0; padding: 48px 28px 48px; overflow: auto; overscroll-behavior: contain; }
 .open-panel { padding: 30px; border: 1px solid var(--raised); border-radius: var(--radius-l); background: var(--panel); }
 .intro { color: var(--muted); line-height: 1.5; margin: 0 0 25px; }
 .primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
@@ -95,7 +95,8 @@ button:focus-visible, input:focus-visible, .wip-control:focus-visible, summary:f
 .tooltip-anchor { display: inline-flex; align-items: center; }
 .app-header .wip-control button, .repository-tab .wip-control button { padding: 0; background: transparent; color: var(--muted); font-weight: 400; }
 main.has-repository { display: flex; flex-direction: column; max-width: none; padding: 0; overflow: hidden; }
-.has-repository > .open-panel { margin: 24px auto; width: min(840px, calc(100% - 48px)); overflow: auto; }
+main.has-repository:has(> .open-panel) { overflow: auto; overscroll-behavior: contain; }
+.has-repository > .open-panel { flex: none; margin: 28px auto 48px; width: min(940px, calc(100% - 48px)); overflow: visible; }
 .repository-workspace:not([hidden]) { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .app-header .icon-only > button { background: transparent; }
 @media (max-width: 760px) { .app-header { gap: 6px; padding: 0 8px; } .repository-tab { max-width: 50vw; } .global-search .control-label, .app-header > kbd { display: none; } }

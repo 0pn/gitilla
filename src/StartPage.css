@@ -1,6 +1,6 @@
 /* Start screen: header actions, unified search combobox, closed recent list, and collapsible reorderable linked project folders. */
 section.open-panel { width: min(940px, 100%); margin: 0 auto; padding: 0; border: 0; background: transparent; }
-.has-repository > section.open-panel { width: min(940px, calc(100% - 48px)); margin: 28px auto 24px; }
+.has-repository > section.open-panel { width: min(940px, calc(100% - 48px)); margin: 28px auto 48px; }
 
 .start-header { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; }
 .start-header-title { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; }
