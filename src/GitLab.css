@@ -312,7 +312,7 @@
 .pipeline-variable { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; }
 .new-pipeline fieldset > button { align-self: start; }
 .workspace-root .repository-content.pipelines-open.pipelines-open { grid-template-columns: var(--rail-width, 56px) minmax(0, 1fr); }
-.repository-content.pipelines-open > :not(.navigation-rail):not(.gitlab-pipelines) { display: none; }
+.repository-content.pipelines-open > :not(.navigation-rail):not(.gitlab-pipelines):not(.overlay-loading) { display: none; }
 .pipelines-open > .gitlab-pipelines { grid-column: 2; grid-row: 1; }
 .navigation-rail button[aria-pressed="true"] { color: var(--accent); background: var(--selected); }
 .gitlab-login-command { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 10px; border: 1px solid var(--divider); border-radius: var(--radius-s); background: var(--bg); }
