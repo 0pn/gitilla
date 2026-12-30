@@ -424,7 +424,8 @@ fn connect_key(connection: &Connection, program: &str, arguments: &[String]) -> 
     };
     // Written again if it was deleted, or if the agent has a new certificate.
     write_public_key(Path::new(connection.key_file), connection.key, &keys)?;
-    if let Some(socket) = socket_of(&agent).filter(|socket| socket != connection.socket) {
+    // During clone there is no repository configuration to update yet.
+    if let Some(socket) = socket_of(&agent).filter(|socket| !connection.repository.is_empty() && socket != connection.socket) {
         crate::git_identity::remember_agent(Path::new(connection.repository), &socket);
     }
     Ok(replace_with(connect_with(&agent, &settings, program, arguments)))

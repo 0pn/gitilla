@@ -1647,6 +1647,21 @@ fn all_run_jobs(api: &RepoApi, run_id: &str) -> Result<Vec<ApiJob>> {
 }
 
 #[tauri::command]
+pub async fn github_repositories(
+    app: tauri::AppHandle, instance: String, page: u32,
+) -> Result<Page<crate::clone::RemoteRepository>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let query = [("sort", "updated".into()), ("per_page", "50".into()), ("page", page.to_string())];
+        let response = request(&app.state::<GitHub>(), &instance_url(&instance)?, "GET", &["user", "repos"], &query, None)?;
+        let next_page = next_page_from_link(response.headers.get("link").map(String::as_str));
+        Ok(Page { items: decode(response)?, next_page })
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
 pub async fn github_connection(app: tauri::AppHandle, instance: String) -> Result<ConnectedUser> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;

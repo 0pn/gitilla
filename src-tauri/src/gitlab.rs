@@ -881,6 +881,40 @@ fn all_jobs(api: &ProjectApi, pipeline: &str, kind: &str, include_retried: bool)
 }
 
 #[tauri::command]
+pub async fn gitlab_repositories(
+    app: tauri::AppHandle,
+    instance: String,
+    page_number: u32,
+    search: String,
+    visibility: String,
+    recent: bool,
+    membership: bool,
+) -> Result<Page<crate::clone::RemoteRepository>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let mut query = vec![
+            ("page", page_number.to_string()),
+            ("per_page", "50".into()),
+            ("order_by", if recent { "updated_at" } else { "path" }.into()),
+            ("sort", if recent { "desc" } else { "asc" }.into()),
+        ];
+        if membership {
+            query.push(("membership", "true".into()));
+        }
+        if !search.is_empty() {
+            query.push(("search", search));
+            query.push(("search_namespaces", "true".into()));
+        }
+        if !visibility.is_empty() {
+            query.push(("visibility", visibility));
+        }
+        page(request(&app.state::<GitLab>(), &instance_url(&instance)?, "GET", &["projects"], &query, None)?)
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
 pub async fn gitlab_connection(app: tauri::AppHandle, instance: String) -> Result<User> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;

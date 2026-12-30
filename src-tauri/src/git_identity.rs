@@ -208,36 +208,67 @@ pub fn repository_account(path: &Path) -> Result<RepositoryGitAccount, String> {
     })
 }
 
+fn validate_account(account: &GitAccount) -> Result<(), String> {
+    if account.id.is_empty()
+        || [account.name.as_str(), account.email.as_str()]
+            .iter()
+            .any(|value| {
+                value.trim().is_empty() || value.contains(['\n', '\r', '\0', '<', '>'])
+            })
+    {
+        return Err(app_error!("identity.error.invalidNameEmail"));
+    }
+    let key = account.ssh_key_path.as_str();
+    if account.ssh_agent {
+        if !account.ssh_agent_key.is_empty() && !crate::ssh_agent::is_public_key(&account.ssh_agent_key) {
+            return Err(app_error!("identity.error.agentKeyInvalid"));
+        }
+    } else if !key.is_empty()
+        && (!Path::new(key).is_absolute()
+            || !Path::new(key).is_file()
+            || key.ends_with(".pub")
+            || key.contains(['\n', '\r', '\0']))
+    {
+        return Err(app_error!("identity.error.selectPrivateKey"));
+    }
+    Ok(())
+}
+
 /// `agent_keys` is the folder for the public keys chosen among those of the SSH agent.
+fn account_key(account: Option<&GitAccount>, agent_keys: &Path) -> Result<Option<String>, String> {
+    Ok(match account {
+        Some(account) if account.ssh_agent => (!account.ssh_agent_key.is_empty())
+            .then(|| crate::ssh_agent::save_public_key(agent_keys, &account.ssh_agent_key))
+            .transpose()?
+            .map(|path| path.to_str().map(str::to_owned).ok_or_else(|| app_error!("identity.error.configPathNotUtf8")))
+            .transpose()?,
+        Some(account) => Some(account.ssh_key_path.clone()).filter(|key| !key.is_empty()),
+        None => None,
+    })
+}
+
+pub fn clone_ssh_command(account: &GitAccount, agent_keys: &Path) -> Result<Option<String>, String> {
+    validate_account(account)?;
+    let key = account_key(Some(account), agent_keys)?;
+    if !account.ssh_agent {
+        return Ok(key.as_deref().map(|file| ssh_command(Some(file), None)));
+    }
+    let ssh = ssh_command(key.as_deref(), Some(&account.ssh_agent_key));
+    let connection = crate::ssh_agent::Connection {
+        repository: "",
+        key: &account.ssh_agent_key,
+        key_file: key.as_deref().unwrap_or_default(),
+        socket: "",
+    };
+    Ok(Some(crate::ssh_agent::connect_command(&connection, &ssh).unwrap_or(ssh)))
+}
+
 pub fn apply_account(path: &Path, account: Option<&GitAccount>, agent_keys: &Path) -> Result<(), String> {
     let repository = inspect_repository(path)?;
     let root = Path::new(&repository.path);
     crate::repository::ensure_idle(root)?;
     if let Some(account) = account {
-        if account.id.is_empty()
-            || [account.name.as_str(), account.email.as_str()]
-                .iter()
-                .any(|value| {
-                    value.trim().is_empty() || value.contains(['\n', '\r', '\0', '<', '>'])
-                })
-        {
-            return Err(app_error!("identity.error.invalidNameEmail"));
-        }
-        let key = account.ssh_key_path.as_str();
-        if account.ssh_agent {
-            if !account.ssh_agent_key.is_empty() && !crate::ssh_agent::is_public_key(&account.ssh_agent_key) {
-                return Err(app_error!("identity.error.agentKeyInvalid"));
-            }
-        } else if !key.is_empty()
-            && (!Path::new(key).is_absolute()
-                || !Path::new(key).is_file()
-                || key.ends_with(".pub")
-                || key.contains(['\n', '\r', '\0']))
-        {
-            return Err(
-                app_error!("identity.error.selectPrivateKey"),
-            );
-        }
+        validate_account(account)?;
     }
     // Best effort: when the key is not there now, the next connection looks for its agent again.
     let socket = account
@@ -296,15 +327,7 @@ pub fn apply_account(path: &Path, account: Option<&GitAccount>, agent_keys: &Pat
             .to_str()
             .ok_or_else(|| app_error!("identity.error.configPathNotUtf8"))?,
     ];
-    let key = match account {
-        Some(account) if account.ssh_agent => (!account.ssh_agent_key.is_empty())
-            .then(|| crate::ssh_agent::save_public_key(agent_keys, &account.ssh_agent_key))
-            .transpose()?
-            .map(|path| path.to_str().map(str::to_owned).ok_or_else(|| app_error!("identity.error.configPathNotUtf8")))
-            .transpose()?,
-        Some(account) => Some(account.ssh_key_path.clone()).filter(|key| !key.is_empty()),
-        None => None,
-    };
+    let key = account_key(account, agent_keys)?;
     apply_config(&scope, account, key.as_deref(), socket.as_deref())?;
     fs::rename(&lock.0, &location).map_err(|error| error.to_string())
 }
@@ -648,6 +671,10 @@ mod tests {
             .env("GITILLA_SSH_ARGS", &captured)
             .env("GIT_SSH_COMMAND", "must-not-run");
         prepare_ssh_command(&f.0, &mut command).unwrap();
+        let clone_ssh = clone_ssh_command(&account, &agent_keys()).unwrap().unwrap();
+        assert!(command.get_envs().any(|(name, value)| {
+            name == "GIT_SSH_COMMAND" && value == Some(std::ffi::OsStr::new(&clone_ssh))
+        }));
         assert!(!command.output().unwrap().status.success());
         let args = fs::read_to_string(captured).unwrap();
         assert_eq!(args.lines().nth(1), key.to_str());

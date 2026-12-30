@@ -1248,6 +1248,24 @@ fn next_page_from_response(
 // --- Tauri commands ---
 
 #[tauri::command]
+pub async fn forgejo_repositories(
+    app: tauri::AppHandle, instance: String, page: u32,
+) -> Result<Page<crate::clone::RemoteRepository>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let query = [("limit", "50".into()), ("page", page.to_string())];
+        let response = request(&app.state::<Forgejo>(), &instance_url(&instance)?, "GET", &["user", "repos"], &query, None)?;
+        let headers = response.headers.clone();
+        let total = headers.get("x-total-count").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let items: Vec<crate::clone::RemoteRepository> = decode(response)?;
+        let next_page = next_page_from_response(&headers, page, 50, total, items.len());
+        Ok(Page { items, next_page })
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
 pub async fn forgejo_connect(
     app: tauri::AppHandle,
     instance: String,

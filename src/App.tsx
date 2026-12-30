@@ -602,6 +602,7 @@ function App() {
     };
     try {
       const result = await invoke<Repository>("clone_repository", {
+        account: params.account ?? null,
         url: params.url,
         parent: params.parent,
         name: params.name,
@@ -613,8 +614,15 @@ function App() {
         cloneId: id,
         onProgress,
       });
+      if (params.account) {
+        try {
+          await invoke("repository_apply_git_account", { path: result.path, account: params.account });
+        } catch (cause) {
+          showToast({ error: true, title: t("accounts.notAppliedTitle"), text: message(String(cause)) });
+        }
+      }
       setActiveClone(null);
-      setCloneDraft((current) => ({ ...current, url: "", name: "", branch: "" }));
+      setCloneDraft((current) => ({ ...current, url: "", name: "", branch: "", remote: undefined, accountId: undefined }));
       const watchingClone = (showOpenRef.current && openModeRef.current === "clone") || tabsCountRef.current === 0;
       if (watchingClone) {
         acceptRepository(result);
@@ -860,7 +868,7 @@ function App() {
         {showOpen && <section className={`open-panel${dropping ? " open-panel-dropping" : ""}`} aria-labelledby="open-title" aria-busy={busy}>
           <div className={`start-header${openMode !== "open" ? " is-form" : ""}`}>
             {openMode !== "open" && <button className="icon-button" disabled={busy} aria-label={t("start.back")} title={t("start.back")} onClick={() => setOpenMode("open")}><Icon name="arrow-left" /></button>}
-            <h1 id="open-title">{t(openMode === "init" ? "init.title" : openMode === "clone" ? (activeClone ? "clone.cloning" : "clone.fromUrl") : "start.title")}</h1>
+            <h1 id="open-title">{t(openMode === "init" ? "init.title" : openMode === "clone" ? (activeClone ? "clone.cloning" : "clone.title") : "start.title")}</h1>
             {openMode === "open" ? (
               <div className="start-actions" role="group" aria-label={t("common.repository")}>
                 <button disabled={busy} aria-pressed={false} onClick={() => setOpenMode("init")}><Icon name="file-plus" size={14} />{t("init.action")}</button>
@@ -876,6 +884,8 @@ function App() {
           </div>
           {restoring ? <p className="intro" role="status">{t("session.restoring")}</p> : openMode !== "open" ? (
             <CloneForm
+              gitAccounts={gitAccounts}
+              onProviderSettings={() => openSettings("gitlab")}
               mode={openMode}
               desktop={desktop}
               recentPaths={[...session.tabs.map((tab) => tab.repository.path), ...recent.map((entry) => entry.path)]}
@@ -892,7 +902,7 @@ function App() {
             />
           ) : <>
           <StartPage recent={recent} tabs={session.tabs} status={tabStatus} busy={busy} desktop={desktop} onOpen={(target) => void openRepository(false, target)} onActivate={activate}
-            onClone={(url) => { setCloneError(""); setCloneDraft((current) => ({ ...current, url, name: cloneName(url) })); setOpenMode("clone"); }} onRemove={(target) => setRecent((current) => current.filter((item) => item.path !== target))} />
+            onClone={(url) => { setCloneError(""); setCloneDraft((current) => ({ ...current, url, name: cloneName(url), remote: undefined, accountId: undefined })); setOpenMode("clone"); }} onRemove={(target) => setRecent((current) => current.filter((item) => item.path !== target))} />
           {!desktop && <p className="notice">{t("repository.openDesktopAppHint")}</p>}
           {error && <div className="error" id="open-error" role="alert"><strong>{t("repository.error.openFailed")}</strong><p>{message(error)}</p></div>}
           </>}

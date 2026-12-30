@@ -8,6 +8,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+// Only forward the fields needed by the picker. Provider responses can include tokens.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct RemoteRepository {
+    #[serde(alias = "path_with_namespace")]
+    full_name: String,
+    #[serde(alias = "http_url_to_repo")]
+    clone_url: Option<String>,
+    #[serde(alias = "ssh_url_to_repo")]
+    ssh_url: Option<String>,
+    visibility: Option<String>,
+    private: Option<bool>,
+    internal: Option<bool>,
+    updated_at: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloneOptions {
@@ -15,6 +31,8 @@ pub struct CloneOptions {
     pub depth: Option<u32>,
     #[serde(default)]
     pub recurse_submodules: bool,
+    #[serde(skip)]
+    pub ssh_command: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -368,7 +386,9 @@ where
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    if std::env::var_os("GIT_SSH_COMMAND").is_none()
+    if let Some(ssh) = &options.ssh_command {
+        command.env("GIT_SSH_COMMAND", ssh).env("GIT_SSH_VARIANT", "ssh");
+    } else if std::env::var_os("GIT_SSH_COMMAND").is_none()
         && std::env::var_os("GIT_SSH").is_none()
         && !git(&parent, &["config", "--get", "core.sshCommand"])?
             .status
@@ -496,6 +516,23 @@ mod tests {
     use crate::test_support::Fixture;
 
     #[test]
+    fn picker_accepts_both_repository_formats_and_omits_extra_fields() {
+        for data in [
+            serde_json::json!({"full_name":"team/api","clone_url":"https://code/team/api.git",
+                "ssh_url":"git@code:team/api.git","private":true,"temp_clone_token":"secret"}),
+            serde_json::json!({"path_with_namespace":"team/api","http_url_to_repo":"https://code/team/api.git",
+                "ssh_url_to_repo":"git@code:team/api.git","visibility":"internal"}),
+        ] {
+            let repo: RemoteRepository = serde_json::from_value(data).unwrap();
+            let payload = serde_json::to_value(repo).unwrap();
+            assert_eq!(payload["fullName"], "team/api");
+            assert_eq!(payload["cloneUrl"], "https://code/team/api.git");
+            assert_eq!(payload["sshUrl"], "git@code:team/api.git");
+            assert!(!payload.to_string().contains("secret"));
+        }
+    }
+
+    #[test]
     fn clones_local_repository_and_never_overwrites_existing_destination() {
         let source = Fixture::new("clone-source");
         source.write("file", "contents");
@@ -577,6 +614,7 @@ mod tests {
                 branch: None,
                 depth: Some(1),
                 recurse_submodules: false,
+                ..Default::default()
             },
             Some("test-stream-1".into()),
             |event| events.push(event),
