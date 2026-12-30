@@ -1,10 +1,12 @@
-// A lightweight, safe Markdown parser for AI replies and forge issues/comments.
+// A lightweight, safe Markdown parser for AI replies and forge issues/PRs/comments.
 // Output is structured blocks/tokens rendered via React elements — never raw HTML.
 export type MarkdownBlock =
   | { kind: "heading"; level: number; text: string }
   | { kind: "paragraph"; text: string; lines?: string[] }
   | { kind: "list"; ordered: boolean; items: string[]; checks?: (boolean | null)[] }
-  | { kind: "blockquote"; text: string }
+  | { kind: "blockquote"; text: string; blocks?: MarkdownBlock[] }
+  | { kind: "details"; summary: string; open?: boolean; blocks: MarkdownBlock[] }
+  | { kind: "table"; headers: string[]; rows: string[][] }
   | { kind: "hr" }
   | { kind: "code"; text: string; language?: string };
 
@@ -22,6 +24,28 @@ const rule = /^\s*(?:[-*_]\s*){3,}$/;
 const htmlComment = /<!--[\s\S]*?-->/g;
 const brTag = /<br\s*\/?>/gi;
 const pictureWrapperTag = /<\/?picture\b[^>]*>|<source\b[^>]*>/gi;
+
+const htmlHeadingLine = /^\s*<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>\s*$/i;
+const htmlParagraphLine = /^\s*<p\b[^>]*>([\s\S]*?)<\/p>\s*$/i;
+const htmlHrLine = /^\s*<hr\b[^>]*\/?>\s*$/i;
+const htmlDetailsOpen = /^\s*<details\b([^>]*)>(.*)$/i;
+const htmlDetailsClose = /<\/details>\s*$/i;
+const htmlSummaryTag = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i;
+const htmlBlockquoteOpen = /^\s*<blockquote\b[^>]*>(.*)$/i;
+const htmlBlockquoteClose = /<\/blockquote>\s*$/i;
+const htmlListOpen = /^\s*<(ul|ol)\b[^>]*>(.*)$/i;
+const htmlPreOpen = /^\s*<pre\b[^>]*>(.*)$/i;
+const htmlTableOpen = /^\s*<table\b[^>]*>(.*)$/i;
+
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, "\"")
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&nbsp;/gi, " ");
+}
 
 function stripCommentsOutsideFences(source: string): string {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
@@ -67,9 +91,82 @@ function stripCommentsOutsideFences(source: string): string {
   return out.join("\n");
 }
 
-export function parseMarkdown(source: string, options: ParseMarkdownOptions = {}): MarkdownBlock[] {
+function collectBalancedHtmlBlock(
+  lines: string[],
+  startIndex: number,
+  tagName: string,
+  firstRest: string,
+): { inner: string; endIndex: number } {
+  const openRe = new RegExp(`<${tagName}\\b[^>]*>`, "gi");
+  const closeRe = new RegExp(`</${tagName}>`, "gi");
+  const countMatches = (text: string, re: RegExp) => {
+    re.lastIndex = 0;
+    let count = 0;
+    while (re.exec(text)) count++;
+    return count;
+  };
+  let depth = 1 + countMatches(firstRest, openRe) - countMatches(firstRest, closeRe);
+  const collected: string[] = [];
+  if (depth <= 0) {
+    const trimmed = firstRest.replace(new RegExp(`</${tagName}>\\s*$`, "i"), "");
+    return { inner: trimmed, endIndex: startIndex };
+  }
+  if (firstRest.trim()) collected.push(firstRest);
+  let index = startIndex;
+  while (index + 1 < lines.length && depth > 0) {
+    index++;
+    const line = lines[index];
+    depth += countMatches(line, openRe) - countMatches(line, closeRe);
+    if (depth <= 0) {
+      const beforeClose = line.replace(new RegExp(`</${tagName}>\\s*$`, "i"), "");
+      if (beforeClose.trim()) collected.push(beforeClose);
+      break;
+    }
+    collected.push(line);
+  }
+  return { inner: collected.join("\n"), endIndex: index };
+}
+
+function parseHtmlListItems(inner: string): string[] {
+  const items: string[] = [];
+  const liPattern = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+  for (const match of inner.matchAll(liPattern)) {
+    const item = match[1].replace(/<\/?p\b[^>]*>/gi, " ").replace(/\s+/g, " ").trim();
+    if (item) items.push(item);
+  }
+  return items;
+}
+
+function parseHtmlTable(inner: string): { headers: string[]; rows: string[][] } | null {
+  const headers: string[] = [];
+  const rows: string[][] = [];
+  const rowPattern = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+  const cellPattern = /<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  for (const rowMatch of inner.matchAll(rowPattern)) {
+    const rowHtml = rowMatch[1];
+    const cells: { tag: string; text: string }[] = [];
+    for (const cellMatch of rowHtml.matchAll(cellPattern)) {
+      const text = cellMatch[2].replace(/<\/?p\b[^>]*>/gi, " ").replace(/\s+/g, " ").trim();
+      cells.push({ tag: cellMatch[1].toLowerCase(), text });
+    }
+    if (!cells.length) continue;
+    if (!headers.length && cells.every((c) => c.tag === "th")) {
+      headers.push(...cells.map((c) => c.text));
+    } else {
+      rows.push(cells.map((c) => c.text));
+    }
+  }
+  if (!headers.length && !rows.length) return null;
+  return { headers, rows };
+}
+
+function parseMarkdownInternal(
+  source: string,
+  options: ParseMarkdownOptions,
+  depth: number,
+): MarkdownBlock[] {
   const blocks: MarkdownBlock[] = [];
-  const lines = stripCommentsOutsideFences(source).split("\n");
+  const lines = (depth === 0 ? stripCommentsOutsideFences(source) : source).split("\n");
   let paragraph: string[] = [];
   let blockquote: string[] = [];
   let list: { ordered: boolean; items: string[]; checks: (boolean | null)[] } | null = null;
@@ -120,6 +217,107 @@ export function parseMarkdown(source: string, options: ParseMarkdownOptions = {}
       flushAll();
       continue;
     }
+
+    // Safe block-level HTML elements commonly emitted by Dependabot, Renovate, GitHub, and GitLab.
+    if (depth < 6) {
+      const detailsMatch = htmlDetailsOpen.exec(line);
+      if (detailsMatch) {
+        flushAll();
+        const isOpen = /\bopen\b/i.test(detailsMatch[1] ?? "");
+        const collected = collectBalancedHtmlBlock(lines, index, "details", detailsMatch[2] ?? "");
+        index = collected.endIndex;
+        let inner = collected.inner.replace(htmlDetailsClose, "");
+        let summary = "Details";
+        const sumMatch = htmlSummaryTag.exec(inner);
+        if (sumMatch) {
+          summary = sumMatch[1].replace(/\s+/g, " ").trim() || "Details";
+          inner = inner.slice(0, sumMatch.index) + inner.slice(sumMatch.index + sumMatch[0].length);
+        }
+        const childBlocks = parseMarkdownInternal(inner, options, depth + 1);
+        blocks.push({
+          kind: "details",
+          summary,
+          ...(isOpen ? { open: true } : {}),
+          blocks: childBlocks,
+        });
+        continue;
+      }
+
+      const bqHtmlMatch = htmlBlockquoteOpen.exec(line);
+      if (bqHtmlMatch) {
+        flushAll();
+        const collected = collectBalancedHtmlBlock(lines, index, "blockquote", bqHtmlMatch[1] ?? "");
+        index = collected.endIndex;
+        const inner = collected.inner.replace(htmlBlockquoteClose, "");
+        const childBlocks = parseMarkdownInternal(inner, options, depth + 1);
+        const flatText = childBlocks
+          .map((b) => ("text" in b ? b.text : ""))
+          .filter(Boolean)
+          .join(" ")
+          .trim();
+        blocks.push({ kind: "blockquote", text: flatText, blocks: childBlocks });
+        continue;
+      }
+
+      const listHtmlMatch = htmlListOpen.exec(line);
+      if (listHtmlMatch) {
+        flushAll();
+        const tagName = listHtmlMatch[1].toLowerCase();
+        const collected = collectBalancedHtmlBlock(lines, index, tagName, listHtmlMatch[2] ?? "");
+        index = collected.endIndex;
+        const items = parseHtmlListItems(collected.inner);
+        if (items.length) {
+          blocks.push({ kind: "list", ordered: tagName === "ol", items });
+        }
+        continue;
+      }
+
+      const preHtmlMatch = htmlPreOpen.exec(line);
+      if (preHtmlMatch) {
+        flushAll();
+        const collected = collectBalancedHtmlBlock(lines, index, "pre", preHtmlMatch[1] ?? "");
+        index = collected.endIndex;
+        let codeText = collected.inner;
+        const codeWrap = /^\s*<code\b[^>]*>([\s\S]*?)<\/code>\s*$/i.exec(codeText);
+        if (codeWrap) codeText = codeWrap[1];
+        blocks.push({ kind: "code", text: decodeHtmlEntities(codeText).replace(/^\n+|\n+$/g, "") });
+        continue;
+      }
+
+      const tableHtmlMatch = htmlTableOpen.exec(line);
+      if (tableHtmlMatch) {
+        flushAll();
+        const collected = collectBalancedHtmlBlock(lines, index, "table", tableHtmlMatch[1] ?? "");
+        index = collected.endIndex;
+        const parsedTable = parseHtmlTable(collected.inner);
+        if (parsedTable) {
+          blocks.push({ kind: "table", headers: parsedTable.headers, rows: parsedTable.rows });
+        }
+        continue;
+      }
+
+      const headingHtmlMatch = htmlHeadingLine.exec(line);
+      if (headingHtmlMatch) {
+        flushAll();
+        blocks.push({ kind: "heading", level: Number(headingHtmlMatch[1]), text: headingHtmlMatch[2].trim() });
+        continue;
+      }
+
+      const paragraphHtmlMatch = htmlParagraphLine.exec(line);
+      if (paragraphHtmlMatch) {
+        flushAll();
+        const inner = paragraphHtmlMatch[1].trim();
+        if (inner) blocks.push({ kind: "paragraph", text: inner });
+        continue;
+      }
+
+      if (htmlHrLine.test(line)) {
+        flushAll();
+        blocks.push({ kind: "hr" });
+        continue;
+      }
+    }
+
     if (rule.test(line)) {
       flushAll();
       blocks.push({ kind: "hr" });
@@ -170,6 +368,10 @@ export function parseMarkdown(source: string, options: ParseMarkdownOptions = {}
   return blocks;
 }
 
+export function parseMarkdown(source: string, options: ParseMarkdownOptions = {}): MarkdownBlock[] {
+  return parseMarkdownInternal(source, options, 0);
+}
+
 export type InlineToken = {
   text: string;
   bold?: boolean;
@@ -201,12 +403,7 @@ export function safeMarkdownHref(raw: string): string | null {
 }
 
 function decodeHtmlAttr(raw: string): string {
-  return raw
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, "\"")
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">");
+  return decodeHtmlEntities(raw);
 }
 
 function parsePositiveDimension(raw: string | undefined): number | undefined {
@@ -307,12 +504,18 @@ function buildHtmlImageToken(
   return alt ? { text: alt } : null;
 }
 
-// Splits one line into plain, inline code, images, links, bold, strikethrough and italic runs.
-// Uses linear-time patterns (no nested quantifiers) and avoids matching underscores inside identifiers.
-export function parseInline(text: string, options?: ParseInlineOptions): InlineToken[] {
+function applyTokenDecorator(tokens: InlineToken[], patch: Partial<InlineToken>): InlineToken[] {
+  return tokens.map((token) => ({ ...token, ...patch }));
+}
+
+function parseInlineInternal(
+  text: string,
+  options: ParseInlineOptions | undefined,
+  depth: number,
+): InlineToken[] {
   const tokens: InlineToken[] = [];
   const pattern =
-    /(`[^`]+`)|(\[!\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>)|(<img\b[^>]*>)|(!?\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|((?<![A-Za-z0-9_])__[^_\n]+__(?![A-Za-z0-9_]))|(~~[^~\n]+~~)|(\*[^*\n]+\*)|((?<![A-Za-z0-9_])_[^_\n]+_(?![A-Za-z0-9_]))/gi;
+    /(`[^`]+`)|(\[!\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>)|(<img\b[^>]*>)|(<a\b[^>]*>[\s\S]*?<\/a>)|(<code\b[^>]*>[^<\n]*<\/code>)|(<(?:strong|b)\b[^>]*>[\s\S]*?<\/(?:strong|b)>)|(<(?:em|i)\b[^>]*>[\s\S]*?<\/(?:em|i)>)|(<(?:del|s)\b[^>]*>[\s\S]*?<\/(?:del|s)>)|(!?\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|((?<![A-Za-z0-9_])__[^_\n]+__(?![A-Za-z0-9_]))|(~~[^~\n]+~~)|(\*[^*\n]+\*)|((?<![A-Za-z0-9_])_[^_\n]+_(?![A-Za-z0-9_]))/gi;
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     const start = match.index ?? 0;
@@ -351,10 +554,58 @@ export function parseInline(text: string, options?: ParseInlineOptions): InlineT
       const token = buildHtmlImageToken(value, options, null);
       if (token) tokens.push(token);
     } else if (match[8]) {
+      // Safe HTML anchor: <a href="...">inner</a> (supports nested <code>, <strong>, <em>)
+      const openEnd = value.indexOf(">");
+      const openTag = openEnd >= 0 ? value.slice(0, openEnd + 1) : "";
+      const inner = value.slice(openEnd + 1, value.length - 4);
+      const aAttrs = parseHtmlAttributes(openTag);
+      const href = aAttrs.href ? safeMarkdownHref(aAttrs.href) : null;
+      const children = depth < 4
+        ? parseInlineInternal(inner, options, depth + 1)
+        : [{ text: decodeHtmlEntities(inner) }];
+      const normalized = children.length ? children : [{ text: aAttrs.href ?? "" }];
+      if (href) {
+        tokens.push(...applyTokenDecorator(normalized, { href }));
+      } else {
+        tokens.push(...normalized);
+      }
+    } else if (match[9]) {
+      // Safe HTML inline code: <code>...</code>
+      const openEnd = value.indexOf(">");
+      const inner = value.slice(openEnd + 1, value.length - 7);
+      tokens.push({ text: decodeHtmlEntities(inner), code: true });
+    } else if (match[10]) {
+      // Safe HTML bold: <strong>...</strong> or <b>...</b>
+      const openEnd = value.indexOf(">");
+      const closeStart = value.lastIndexOf("</");
+      const inner = value.slice(openEnd + 1, closeStart);
+      const children = depth < 4
+        ? parseInlineInternal(inner, options, depth + 1)
+        : [{ text: decodeHtmlEntities(inner) }];
+      tokens.push(...applyTokenDecorator(children, { bold: true }));
+    } else if (match[11]) {
+      // Safe HTML italic: <em>...</em> or <i>...</i>
+      const openEnd = value.indexOf(">");
+      const closeStart = value.lastIndexOf("</");
+      const inner = value.slice(openEnd + 1, closeStart);
+      const children = depth < 4
+        ? parseInlineInternal(inner, options, depth + 1)
+        : [{ text: decodeHtmlEntities(inner) }];
+      tokens.push(...applyTokenDecorator(children, { italic: true }));
+    } else if (match[12]) {
+      // Safe HTML strikethrough: <del>...</del> or <s>...</s>
+      const openEnd = value.indexOf(">");
+      const closeStart = value.lastIndexOf("</");
+      const inner = value.slice(openEnd + 1, closeStart);
+      const children = depth < 4
+        ? parseInlineInternal(inner, options, depth + 1)
+        : [{ text: decodeHtmlEntities(inner) }];
+      tokens.push(...applyTokenDecorator(children, { strike: true }));
+    } else if (match[13]) {
       const isImage = value.startsWith("!");
-      const altOrLabel = match[9].trim();
+      const altOrLabel = match[14].trim();
       if (isImage) {
-        const imageSrc = resolveMarkdownImageUrl(match[10], options);
+        const imageSrc = resolveMarkdownImageUrl(match[15], options);
         if (imageSrc) {
           tokens.push({
             text: altOrLabel || "image",
@@ -365,12 +616,12 @@ export function parseInline(text: string, options?: ParseInlineOptions): InlineT
           tokens.push({ text: altOrLabel || "image" });
         }
       } else {
-        const label = altOrLabel || match[10];
-        const href = safeMarkdownHref(match[10]);
+        const label = altOrLabel || match[15];
+        const href = safeMarkdownHref(match[15]);
         if (href) tokens.push({ text: label, href });
         else tokens.push({ text: label });
       }
-    } else if (match[11]) {
+    } else if (match[16]) {
       // Strip trailing punctuation commonly attached to bare URLs in prose.
       const trimmed = value.replace(/[.,;:!?]+$/, "");
       const trailing = value.slice(trimmed.length);
@@ -378,9 +629,9 @@ export function parseInline(text: string, options?: ParseInlineOptions): InlineT
       if (href) tokens.push({ text: trimmed, href });
       else tokens.push({ text: trimmed });
       if (trailing) tokens.push({ text: trailing });
-    } else if (match[12] || match[13]) {
+    } else if (match[17] || match[18]) {
       tokens.push({ text: value.slice(2, -2), bold: true });
-    } else if (match[14]) {
+    } else if (match[19]) {
       tokens.push({ text: value.slice(2, -2), strike: true });
     } else {
       tokens.push({ text: value.slice(1, -1), italic: true });
@@ -389,4 +640,10 @@ export function parseInline(text: string, options?: ParseInlineOptions): InlineT
   }
   if (last < text.length) tokens.push({ text: text.slice(last) });
   return tokens;
+}
+
+// Splits one line into plain, inline code, images, links, bold, strikethrough and italic runs.
+// Uses linear-time patterns and safe allowlisted inline HTML (<a>, <code>, <strong>, <em>, <del>, <img>).
+export function parseInline(text: string, options?: ParseInlineOptions): InlineToken[] {
+  return parseInlineInternal(text, options, 0);
 }

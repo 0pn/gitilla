@@ -173,3 +173,49 @@ test("inline link regex completes in linear time on pathological unclosed parent
   assert.ok(elapsed < 50, `Expected linear time, took ${elapsed.toFixed(1)}ms`);
   assert.ok(tokens.length > 0);
 });
+
+test("parses Dependabot-style safe HTML blocks (<details>, <blockquote>, <ul>, <h2>, <p>) and inline tags", () => {
+  const md = [
+    "Updates actions/checkout from 4 to 7",
+    "<details>",
+    "<summary>Release notes</summary>",
+    '<p><em>Sourced from <a href="https://github.com/actions/checkout/releases">actions/checkout\'s releases</a>.</em></p>',
+    "<blockquote>",
+    "<h2>v7.0.0</h2>",
+    "<ul>",
+    '<li>fix by <a href="https://github.com/aiqiaoy"><code>@aiqiaoy</code></a> in <a href="https://redirect.github.com/actions/checkout/pull/2454">actions/checkout#2454</a></li>',
+    "</ul>",
+    '<p><strong>Full Changelog</strong>: <a href="https://github.com/actions/checkout/compare/v6...v7">v6...v7</a></p>',
+    "</blockquote>",
+    "</details>",
+  ].join("\n");
+
+  const blocks = parseMarkdown(md);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].kind, "paragraph");
+  assert.equal(blocks[1].kind, "details");
+  assert.equal(blocks[1].summary, "Release notes");
+  assert.equal(blocks[1].blocks[0].kind, "paragraph");
+  assert.equal(blocks[1].blocks[1].kind, "blockquote");
+  assert.equal(blocks[1].blocks[1].blocks?.[0].kind, "heading");
+  assert.equal(blocks[1].blocks[1].blocks?.[1].kind, "list");
+
+  // Inline HTML with nested <a> inside <em> and <code> inside <a>
+  assert.deepEqual(
+    parseInline('<em>Sourced from <a href="https://github.com/actions/checkout/releases">releases</a>.</em>'),
+    [
+      { text: "Sourced from ", italic: true },
+      { text: "releases", href: "https://github.com/actions/checkout/releases", italic: true },
+      { text: ".", italic: true },
+    ],
+  );
+  assert.deepEqual(
+    parseInline('by <a href="https://github.com/aiqiaoy"><code>@aiqiaoy</code></a>'),
+    [
+      { text: "by " },
+      { text: "@aiqiaoy", code: true, href: "https://github.com/aiqiaoy" },
+    ],
+  );
+  // Unsafe href in HTML <a> is dropped to plain text
+  assert.deepEqual(parseInline('<a href="javascript:alert(1)">bad</a>'), [{ text: "bad" }]);
+});

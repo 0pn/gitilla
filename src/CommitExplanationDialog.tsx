@@ -21,9 +21,11 @@ function Markdown({ blocks }: { blocks: MarkdownBlock[] }) {
         return block.ordered ? <ol key={index}>{items}</ol> : <ul key={index}>{items}</ul>;
       }
       case "code": return <pre key={index}><code>{block.text}</code></pre>;
-      case "blockquote": return <blockquote key={index}><Inline text={block.text} /></blockquote>;
+      case "blockquote": return <blockquote key={index}>{block.blocks?.length ? <Markdown blocks={block.blocks} /> : <Inline text={block.text} />}</blockquote>;
+      case "details": return <details key={index}><summary><Inline text={block.summary} /></summary><Markdown blocks={block.blocks} /></details>;
+      case "table": return <table key={index}>{block.headers.length > 0 && <thead><tr>{block.headers.map((cell, ci) => <th key={ci}><Inline text={cell} /></th>)}</tr></thead>}<tbody>{block.rows.map((row, ri) => <tr key={ri}>{row.map((cell, ci) => <td key={ci}><Inline text={cell} /></td>)}</tr>)}</tbody></table>;
       case "hr": return <hr key={index} />;
-      default: return <p key={index}><Inline text={block.text} /></p>;
+      case "paragraph": return <p key={index}><Inline text={block.text} /></p>;
     }
   })}</>;
 }
