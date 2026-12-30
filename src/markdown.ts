@@ -504,6 +504,11 @@ function buildHtmlImageToken(
   return alt ? { text: alt } : null;
 }
 
+// Backslash escapes, as in CommonMark: `\(` is a plain parenthesis. Bitbucket's editor writes many of them.
+function unescapeMarkdown(raw: string): string {
+  return raw.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+}
+
 function applyTokenDecorator(tokens: InlineToken[], patch: Partial<InlineToken>): InlineToken[] {
   return tokens.map((token) => ({ ...token, ...patch }));
 }
@@ -515,7 +520,7 @@ function parseInlineInternal(
 ): InlineToken[] {
   const tokens: InlineToken[] = [];
   const pattern =
-    /(`[^`]+`)|(\[!\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>)|(<img\b[^>]*>)|(<a\b[^>]*>[\s\S]*?<\/a>)|(<code\b[^>]*>[^<\n]*<\/code>)|(<(?:strong|b)\b[^>]*>[\s\S]*?<\/(?:strong|b)>)|(<(?:em|i)\b[^>]*>[\s\S]*?<\/(?:em|i)>)|(<(?:del|s)\b[^>]*>[\s\S]*?<\/(?:del|s)>)|(!?\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|((?<![A-Za-z0-9_])__[^_\n]+__(?![A-Za-z0-9_]))|(~~[^~\n]+~~)|(\*[^*\n]+\*)|((?<![A-Za-z0-9_])_[^_\n]+_(?![A-Za-z0-9_]))/gi;
+    /(`[^`]+`)|(\[!\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>)|(<img\b[^>]*>)|(<a\b[^>]*>[\s\S]*?<\/a>)|(<code\b[^>]*>[^<\n]*<\/code>)|(<(?:strong|b)\b[^>]*>[\s\S]*?<\/(?:strong|b)>)|(<(?:em|i)\b[^>]*>[\s\S]*?<\/(?:em|i)>)|(<(?:del|s)\b[^>]*>[\s\S]*?<\/(?:del|s)>)|(!?\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|((?<![A-Za-z0-9_])__[^_\n]+__(?![A-Za-z0-9_]))|(~~[^~\n]+~~)|(\*[^*\n]+\*)|((?<![A-Za-z0-9_])_[^_\n]+_(?![A-Za-z0-9_]))|(\\[!-/:-@[-`{-~])/gi;
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     const start = match.index ?? 0;
@@ -603,9 +608,10 @@ function parseInlineInternal(
       tokens.push(...applyTokenDecorator(children, { strike: true }));
     } else if (match[13]) {
       const isImage = value.startsWith("!");
-      const altOrLabel = match[14].trim();
+      const altOrLabel = unescapeMarkdown(match[14].trim());
+      const target = unescapeMarkdown(match[15]);
       if (isImage) {
-        const imageSrc = resolveMarkdownImageUrl(match[15], options);
+        const imageSrc = resolveMarkdownImageUrl(target, options);
         if (imageSrc) {
           tokens.push({
             text: altOrLabel || "image",
@@ -616,25 +622,28 @@ function parseInlineInternal(
           tokens.push({ text: altOrLabel || "image" });
         }
       } else {
-        const label = altOrLabel || match[15];
-        const href = safeMarkdownHref(match[15]);
+        const label = altOrLabel || target;
+        const href = safeMarkdownHref(target);
         if (href) tokens.push({ text: label, href });
         else tokens.push({ text: label });
       }
     } else if (match[16]) {
       // Strip trailing punctuation commonly attached to bare URLs in prose.
-      const trimmed = value.replace(/[.,;:!?]+$/, "");
-      const trailing = value.slice(trimmed.length);
+      const url = unescapeMarkdown(value);
+      const trimmed = url.replace(/[.,;:!?]+$/, "");
+      const trailing = url.slice(trimmed.length);
       const href = safeMarkdownHref(trimmed);
       if (href) tokens.push({ text: trimmed, href });
       else tokens.push({ text: trimmed });
       if (trailing) tokens.push({ text: trailing });
     } else if (match[17] || match[18]) {
-      tokens.push({ text: value.slice(2, -2), bold: true });
+      tokens.push({ text: unescapeMarkdown(value.slice(2, -2)), bold: true });
     } else if (match[19]) {
-      tokens.push({ text: value.slice(2, -2), strike: true });
+      tokens.push({ text: unescapeMarkdown(value.slice(2, -2)), strike: true });
+    } else if (match[22]) {
+      tokens.push({ text: value.slice(1) });
     } else {
-      tokens.push({ text: value.slice(1, -1), italic: true });
+      tokens.push({ text: unescapeMarkdown(value.slice(1, -1)), italic: true });
     }
     last = start + value.length;
   }

@@ -219,3 +219,16 @@ test("parses Dependabot-style safe HTML blocks (<details>, <blockquote>, <ul>, <
   // Unsafe href in HTML <a> is dropped to plain text
   assert.deepEqual(parseInline('<a href="javascript:alert(1)">bad</a>'), [{ text: "bad" }]);
 });
+
+test('backslash escapes print the character and do not start formatting', () => {
+  const text = (source) => parseInline(source).map((token) => token.text).join('');
+  assert.equal(text(String.raw`a \+ b \(c\) \*not italic\* C:\Users`), String.raw`a + b (c) *not italic* C:\Users`);
+  assert.ok(parseInline(String.raw`\*not italic\* \_nor this\_`).every((token) => !token.italic));
+  assert.deepEqual(parseInline(String.raw`**a \(b\)**`), [{ text: 'a (b)', bold: true }]);
+  assert.deepEqual(parseInline('`a\\_b`'), [{ text: String.raw`a\_b`, code: true }]);
+  assert.deepEqual(
+    parseInline(String.raw`[a\_b](https://example.com/a\_b)`),
+    [{ text: 'a_b', href: 'https://example.com/a_b' }],
+  );
+  assert.deepEqual(parseInline(String.raw`https://example.com/a\_b`), [{ text: 'https://example.com/a_b', href: 'https://example.com/a_b' }]);
+});
