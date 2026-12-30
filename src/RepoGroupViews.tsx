@@ -12,7 +12,7 @@ import type { PullInfo } from "./PullButton";
 import "./RepositoryDialogs.css";
 import "./RepoGroupViews.css";
 
-export type GroupStatus = { path: string; branch: string | null; upstream: boolean; ahead: number; behind: number; changes: number; conflicts: number; error: string | null };
+export type GroupStatus = { path: string; branch: string | null; upstream: boolean; ahead: number; behind: number; changes: number; conflicts: number; lastCommitAt?: number | null; lastPushAt?: number | null; error: string | null };
 const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 const ctrl = (index: number) => `${modifierKey === "⌘" ? "⌃" : "Ctrl+"}${index + 1}`;
 const nameOf = (path: string, tabs: RepositoryTab[]) => tabs.find((tab) => tab.repository.path === path)?.repository.name ?? baseName(path);
