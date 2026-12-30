@@ -1101,6 +1101,77 @@ async fn find_repositories(folder: String) -> Result<Vec<groups::FoundRepository
 }
 
 #[tauri::command]
+async fn scan_project_folder(folder: String) -> Result<groups::ProjectFolderScan, String> {
+    tauri::async_runtime::spawn_blocking(move || groups::scan_project_folder(std::path::Path::new(&folder)))
+        .await
+        .map_err(|error| app_error!("repository.error.searchFailed", error = error))?
+}
+
+#[tauri::command]
+async fn pick_project_folder(
+    app: tauri::AppHandle,
+    default_path: Option<String>,
+    language: Option<String>,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog =
+            app.dialog()
+                .file()
+                .set_title(if language.as_deref() == Some("en") {
+                    "Select a project folder to link"
+                } else {
+                    "Seleziona una cartella progetti da collegare"
+                });
+        if let Some(default_path) = default_path {
+            dialog = dialog.set_directory(default_path);
+        }
+        dialog
+            .blocking_pick_folder()
+            .map(|selected| {
+                selected
+                    .into_path()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .map_err(|error| error.to_string())
+            })
+            .transpose()
+    })
+    .await
+    .map_err(|error| app_error!("repository.error.openCompleteFailed", error = error))?
+}
+
+#[tauri::command]
+async fn pick_repository_path(
+    app: tauri::AppHandle,
+    default_path: Option<String>,
+    language: Option<String>,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog =
+            app.dialog()
+                .file()
+                .set_title(if language.as_deref() == Some("en") {
+                    "Select a repository to open"
+                } else {
+                    "Seleziona un repository da aprire"
+                });
+        if let Some(default_path) = default_path {
+            dialog = dialog.set_directory(default_path);
+        }
+        dialog
+            .blocking_pick_folder()
+            .map(|selected| {
+                selected
+                    .into_path()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .map_err(|error| error.to_string())
+            })
+            .transpose()
+    })
+    .await
+    .map_err(|error| app_error!("repository.error.openCompleteFailed", error = error))?
+}
+
+#[tauri::command]
 async fn repository_sync_status(path: String) -> Result<Option<push::SyncStatus>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         push::read_sync_status(std::path::Path::new(&path))
@@ -2224,6 +2295,9 @@ pub fn run() {
             repository_sync_status,
             repository_group_status,
             find_repositories,
+            scan_project_folder,
+            pick_project_folder,
+            pick_repository_path,
             repository_push,
             repository_push_rejection,
             repository_force_push,

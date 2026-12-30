@@ -23,5 +23,6 @@ export function enterSandbox(list: string) {
   isolateStorage(true);
   localStorage.setItem("gitilla.repositorySession", JSON.stringify({ paths, activePath: paths[0] }));
   localStorage.setItem("gitilla.recentRepositories", "[]");
+  localStorage.setItem("gitilla.linkedFolders", "[]");
   localStorage.setItem("gitilla.lastRepositoryPath", paths[0]);
 }

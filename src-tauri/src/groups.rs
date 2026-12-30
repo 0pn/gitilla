@@ -13,6 +13,8 @@ pub struct GroupRepositoryStatus {
     pub behind: u32,
     pub changes: u32,
     pub conflicts: u32,
+    pub last_commit_at: Option<i64>,
+    pub last_push_at: Option<i64>,
     pub error: Option<String>,
 }
 
@@ -21,6 +23,23 @@ pub struct GroupRepositoryStatus {
 pub struct FoundRepository {
     pub name: String,
     pub path: String,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFolderRepository {
+    pub name: String,
+    pub path: String,
+    pub relative_path: String,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFolderScan {
+    pub name: String,
+    pub path: String,
+    pub is_repository: bool,
+    pub repositories: Vec<ProjectFolderRepository>,
 }
 
 fn parse_status(path: &str, text: &str) -> GroupRepositoryStatus {
@@ -51,9 +70,18 @@ fn parse_status(path: &str, text: &str) -> GroupRepositoryStatus {
     status
 }
 
+fn read_commit_timestamp(path: &Path, rev: &str) -> Option<i64> {
+    let output = git(path, &["log", "-n", "1", "--format=%ct", rev]).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout).trim().parse::<i64>().ok()
+}
+
 pub fn read_group_status(path: &str) -> GroupRepositoryStatus {
+    let repo_path = Path::new(path);
     let result = git(
-        Path::new(path),
+        repo_path,
         &[
             "status",
             "--porcelain=v2",
@@ -64,7 +92,12 @@ pub fn read_group_status(path: &str) -> GroupRepositoryStatus {
     );
     match result {
         Ok(output) if output.status.success() => {
-            parse_status(path, &String::from_utf8_lossy(&output.stdout))
+            let mut status = parse_status(path, &String::from_utf8_lossy(&output.stdout));
+            status.last_commit_at = read_commit_timestamp(repo_path, "HEAD");
+            if status.upstream {
+                status.last_push_at = read_commit_timestamp(repo_path, "@{upstream}");
+            }
+            status
         }
         Ok(output) => GroupRepositoryStatus {
             path: path.to_owned(),
@@ -120,6 +153,114 @@ pub fn find_repositories(folder: &Path) -> Result<Vec<FoundRepository>, String> 
     Ok(found)
 }
 
+const SKIP_SCAN_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "vendor",
+    "__pycache__",
+];
+
+fn should_skip_scan_dir(name: &str) -> bool {
+    name.starts_with('.') || SKIP_SCAN_DIRS.iter().any(|skip| skip.eq_ignore_ascii_case(name))
+}
+
+fn collect_project_repositories(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    out: &mut Vec<ProjectFolderRepository>,
+) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|error| {
+        app_error!(
+            "groups.error.folderReadFailed",
+            path = dir.display(),
+            error = error
+        )
+    })?;
+    let mut children: Vec<std::path::PathBuf> = Vec::new();
+    for entry in entries.filter_map(Result::ok) {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() || file_type.is_symlink() {
+            continue;
+        }
+        let name = entry.file_name();
+        if should_skip_scan_dir(&name.to_string_lossy()) {
+            continue;
+        }
+        children.push(entry.path());
+    }
+    for child in children {
+        if child.join(".git").exists() {
+            let name = child
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| child.to_string_lossy().into_owned());
+            let relative_path = child
+                .strip_prefix(root)
+                .map(|rel| {
+                    rel.components()
+                        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                        .collect::<Vec<_>>()
+                        .join("/")
+                })
+                .unwrap_or_else(|_| name.clone());
+            out.push(ProjectFolderRepository {
+                name,
+                path: child.to_string_lossy().into_owned(),
+                relative_path,
+            });
+        } else if depth < max_depth {
+            // Best-effort descent into nested folders: skip unreadable subdirectories instead of failing the whole scan.
+            let _ = collect_project_repositories(root, &child, depth + 1, max_depth, out);
+        }
+    }
+    Ok(())
+}
+
+/// Scans a linked project folder up to two levels deep for Git repositories, skipping hidden and build directories.
+/// Never descends inside a detected repository and returns whether the root folder itself is a Git repository.
+pub fn scan_project_folder(folder: &Path) -> Result<ProjectFolderScan, String> {
+    let canonical = crate::repository::canonical(folder).map_err(|error| {
+        app_error!(
+            "groups.error.folderInaccessible",
+            path = folder.display(),
+            error = error
+        )
+    })?;
+    if !canonical.is_dir() {
+        return Err(app_error!(
+            "groups.error.folderInaccessible",
+            path = folder.display(),
+            error = "not a directory"
+        ));
+    }
+    let name = canonical
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| canonical.to_string_lossy().into_owned());
+    let is_repository = canonical.join(".git").exists();
+    let mut repositories = Vec::new();
+    collect_project_repositories(&canonical, &canonical, 1, 2, &mut repositories)?;
+    repositories.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.relative_path.to_lowercase().cmp(&b.relative_path.to_lowercase()))
+    });
+    Ok(ProjectFolderScan {
+        name,
+        path: canonical.to_string_lossy().into_owned(),
+        is_repository,
+        repositories,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,7 +299,63 @@ mod tests {
         let status = read_group_status(&parent.0.to_string_lossy());
         assert_eq!(status.branch.as_deref(), Some("main"));
         assert_eq!(status.error, None);
+        assert_eq!(status.last_commit_at, None);
+        assert_eq!(status.last_push_at, None);
         assert!(status.changes >= 1);
+
+        // Once a commit exists, last_commit_at is populated.
+        crate::repository::git(&parent.0, &["add", "file.txt"]).unwrap();
+        crate::repository::git(
+            &parent.0,
+            &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "init"],
+        )
+        .unwrap();
+        let committed = read_group_status(&parent.0.to_string_lossy());
+        assert!(committed.last_commit_at.is_some());
+        assert_eq!(committed.last_push_at, None);
         assert!(read_group_status("/percorso/inesistente").error.is_some());
+    }
+
+    #[test]
+    fn scans_project_folder_up_to_two_levels_and_skips_hidden_and_build_dirs() {
+        let root = std::env::temp_dir().join(format!(
+            "gitilla-project-scan-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let alpha = root.join("alpha");
+        let nested_group = root.join("services");
+        let nested_api = nested_group.join("beta-api");
+        let deep_ignored = root.join("a").join("b").join("too-deep");
+        let inside_alpha = alpha.join("nested-submodule-dir");
+        let hidden = root.join(".hidden-repo");
+        let node_mods = root.join("node_modules").join("pkg-repo");
+
+        for dir in [&alpha, &nested_api, &deep_ignored, &inside_alpha, &hidden, &node_mods] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::create_dir(dir.join(".git")).unwrap();
+        }
+        std::fs::create_dir_all(root.join("plain-folder")).unwrap();
+
+        let scan = scan_project_folder(&root).unwrap();
+        assert!(!scan.is_repository);
+        assert_eq!(
+            scan.repositories
+                .iter()
+                .map(|r| (r.name.as_str(), r.relative_path.as_str()))
+                .collect::<Vec<_>>(),
+            vec![("alpha", "alpha"), ("beta-api", "services/beta-api")]
+        );
+
+        // If root itself is also a Git repo, is_repository is true while child repos are still listed.
+        std::fs::create_dir(root.join(".git")).unwrap();
+        let both = scan_project_folder(&root).unwrap();
+        assert!(both.is_repository);
+        assert_eq!(both.repositories.len(), 2);
+
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(scan_project_folder(&root).is_err());
     }
 }
