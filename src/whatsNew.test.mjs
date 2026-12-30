@@ -12,6 +12,7 @@ import {
   formatReleaseDate,
   parseChangelog,
   parseChangelogInline,
+  parseIncomingReleaseNotes,
   parseShowWhatsNew,
   plainChangelogText,
   selectWhatsNewReleases,
@@ -230,7 +231,29 @@ test('splitChangelogItem extracts bold headlines, PR refs, multi-sentence items 
   assert.equal(plainChangelogText('Copy `.env` from [PR #24](https://github.com/gitilla/gitilla/pull/24)'), 'Copy .env from PR #24');
 });
 
-test('WhatsNewDialog renders expandable headline rows, counts, and version selector in Italian and English', async () => {
+test('parseIncomingReleaseNotes parses GitHub release Markdown and plain paragraph fallbacks', () => {
+  const structured = parseIncomingReleaseNotes(
+    'v0.12.0',
+    '## [0.12.0]\n### Added\n- **Pull Requests**: native review panel.\n### Fixed\n* **Overlay flicker**: instant first open.\n',
+  );
+  assert.ok(structured);
+  assert.equal(structured.version, '0.12.0');
+  assert.equal(structured.tag, 'v0.12.0');
+  assert.equal(structured.sections.length, 2);
+  assert.equal(structured.sections[0].kind, 'added');
+  assert.equal(structured.sections[1].kind, 'fixed');
+
+  const plain = parseIncomingReleaseNotes('0.12.1', 'Quick hotfix for Windows signing.');
+  assert.ok(plain);
+  assert.equal(plain.sections.length, 1);
+  assert.equal(plain.sections[0].items[0].text, 'Quick hotfix for Windows signing.');
+
+  const empty = parseIncomingReleaseNotes('0.12.2', '');
+  assert.ok(empty);
+  assert.equal(empty.sections.length, 0);
+});
+
+test('WhatsNewDialog renders 2-column release book for post-update and incoming updates in Italian and English', async () => {
   const { I18nProvider } = await server.ssrLoadModule('/src/i18n.tsx');
   const { default: WhatsNewDialog } = await server.ssrLoadModule('/src/WhatsNewDialog.tsx');
   const releases = parseChangelog(SAMPLE_CHANGELOG);
@@ -248,14 +271,15 @@ test('WhatsNewDialog renders expandable headline rows, counts, and version selec
       }),
     ),
   );
-  assert.match(htmlIt, /Novità in Gitilla/);
+  assert.match(htmlIt, /Gitilla 0\.10\.1/);
   assert.match(htmlIt, /Aggiornato da v0\.9\.0 a v0\.10\.1 \(2 nuove versioni\)/);
   assert.match(htmlIt, /Unified worktrees/);
-  assert.match(htmlIt, /1 novità/);
-  assert.match(htmlIt, /1 correzione/);
-  assert.match(htmlIt, /v0\.10\.1 · Nuova/);
-  assert.match(htmlIt, /v0\.10\.0 · Nuova/);
-  assert.match(htmlIt, /Continua/);
+  assert.match(htmlIt, /Copy ignored files/);
+  assert.match(htmlIt, /Novità/);
+  assert.match(htmlIt, /Fix/);
+  assert.match(htmlIt, /v0\.10\.1/);
+  assert.match(htmlIt, /v0\.10\.0/);
+  assert.match(htmlIt, /Chiudi/);
 
   const htmlEn = renderToStaticMarkup(
     React.createElement(
@@ -263,18 +287,83 @@ test('WhatsNewDialog renders expandable headline rows, counts, and version selec
       { initialLanguage: 'en' },
       React.createElement(WhatsNewDialog, {
         currentVersion: '0.10.1',
-        fromVersion: '0.10.0',
-        afterUpdate: true,
+        initialFocus: 'update',
+        updateState: {
+          phase: 'available',
+          version: '0.11.0',
+          notes: '### Added\n- **Pull Requests**: review PRs in-app.',
+          percent: null,
+          error: null,
+        },
+        onDownloadUpdate: () => {},
         releases,
         onClose: () => {},
       }),
     ),
   );
-  assert.match(htmlEn, /What&#x27;s new in Gitilla/);
-  assert.match(htmlEn, /Updated from v0\.10\.0 to v0\.10\.1/);
-  assert.match(htmlEn, /1 new/);
-  assert.match(htmlEn, /1 fix/);
-  assert.match(htmlEn, /Click an item for details/);
-  assert.match(htmlEn, /Full changelog/);
-  assert.match(htmlEn, /Continue/);
+  assert.match(htmlEn, /Gitilla 0\.11\.0/);
+  assert.match(htmlEn, /Update from v0\.10\.1 · ready to install/);
+  assert.match(htmlEn, /Pull Requests/);
+  assert.match(htmlEn, /Download and install/);
+  assert.match(htmlEn, /Available/);
+});
+
+test('UpdateStatusControl renders Mock B callouts for available/post-update and Mock A cells for downloading/ready', async () => {
+  const { I18nProvider } = await server.ssrLoadModule('/src/i18n.tsx');
+  const { default: UpdateStatusControl } = await server.ssrLoadModule('/src/UpdateStatusControl.tsx');
+
+  const renderControl = (props) =>
+    renderToStaticMarkup(
+      React.createElement(
+        I18nProvider,
+        { initialLanguage: 'it' },
+        React.createElement(UpdateStatusControl, {
+          postUpdateNotice: null,
+          updateCalloutDismissed: false,
+          onOpenReleaseNotes: () => {},
+          onDownloadUpdate: () => {},
+          onRestartUpdate: () => {},
+          onDismissUpdateCallout: () => {},
+          onDismissPostUpdate: () => {},
+          ...props,
+        }),
+      ),
+    );
+
+  // Available -> Mock B callout + clearly highlighted accent cell
+  const avail = renderControl({
+    updateState: { phase: 'available', currentVersion: '0.11.1', version: '0.12.0', percent: null },
+  });
+  assert.match(avail, /status-update-callout/);
+  assert.match(avail, /Nuova versione/);
+  assert.match(avail, /v0\.12\.0/);
+  assert.match(avail, /status-version is-available/);
+  assert.match(avail, /Aggiorna · v0\.12\.0/);
+
+  // Downloading -> Mock A tinted cell with progress, NO callout
+  const dl = renderControl({
+    updateState: { phase: 'downloading', currentVersion: '0.11.1', version: '0.12.0', percent: 68 },
+  });
+  assert.doesNotMatch(dl, /status-update-callout/);
+  assert.match(dl, /status-version is-downloading/);
+  assert.match(dl, /--update-progress:68%/);
+  assert.match(dl, /68%/);
+
+  // Ready -> Mock A green cell, NO callout
+  const ready = renderControl({
+    updateState: { phase: 'ready', currentVersion: '0.11.1', version: '0.12.0', percent: 100 },
+  });
+  assert.doesNotMatch(ready, /status-update-callout/);
+  assert.match(ready, /status-version is-ready/);
+  assert.match(ready, /Riavvia · v0\.12\.0/);
+
+  // Post-update -> Mock B callout + green dot on version
+  const post = renderControl({
+    updateState: { phase: 'idle', currentVersion: '0.11.1', version: null, percent: null },
+    postUpdateNotice: { fromVersion: '0.11.0', dismissed: false },
+  });
+  assert.match(post, /status-update-callout/);
+  assert.match(post, /Aggiornato a/);
+  assert.match(post, /Vedi novità/);
+  assert.match(post, /status-version is-post-update/);
 });

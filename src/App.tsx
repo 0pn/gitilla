@@ -36,8 +36,9 @@ import {
 import { Icon } from "./WorkspaceControls";
 import CommandPalette, { modifierKey, type Command } from "./CommandPalette";
 import { exportDiagnosticsLog, openDiagnosticsLog, revealDiagnosticsLog, saveExtendedLogging, useExtendedLogging } from "./diagnostics";
-import { checkForUpdate, downloadAndInstallUpdate, formatVersion, loadCurrentVersion, openReleasesPage, restartToUpdate, startAutoUpdatePolling, useAppUpdate } from "./appUpdater";
+import { checkForUpdate, downloadAndInstallUpdate, formatVersion, getUpdateState, loadCurrentVersion, openReleasesPage, restartToUpdate, startAutoUpdatePolling, useAppUpdate } from "./appUpdater";
 import WhatsNewDialog from "./WhatsNewDialog";
+import type { PostUpdateNotice } from "./UpdateStatusControl";
 import { getBundledChangelog } from "./changelogData";
 import { whenStartupAnimationDone } from "./startupAnimation";
 import { evaluateUpdateWhatsNew, getShowWhatsNewOnUpdate, hadPriorInstall, readLastSeenVersion, saveLastSeenVersion } from "./whatsNew";
@@ -68,10 +69,24 @@ function App() {
   const openSettings = useCallback((section: SettingsSection = "general") => { setSettingsSection(section); setSettingsOpen(true); }, []);
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
-  const [whatsNew, setWhatsNew] = useState<{ fromVersion: string | null; afterUpdate: boolean } | null>(null);
-  const openWhatsNew = useCallback(() => {
+  const [whatsNew, setWhatsNew] = useState<{ fromVersion: string | null; afterUpdate: boolean; focus: "update" | "current" } | null>(null);
+  const [postUpdateNotice, setPostUpdateNotice] = useState<PostUpdateNotice | null>(null);
+  const postUpdateNoticeRef = useRef(postUpdateNotice);
+  postUpdateNoticeRef.current = postUpdateNotice;
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+  const openWhatsNew = useCallback((focus: "update" | "current" = "current") => {
     setSettingsOpen(false);
-    setWhatsNew({ fromVersion: null, afterUpdate: false });
+    if (focus === "update") {
+      const incoming = getUpdateState().version;
+      if (incoming) setDismissedUpdateVersion(incoming);
+    }
+    const pending = postUpdateNoticeRef.current;
+    if (pending) setPostUpdateNotice(null);
+    setWhatsNew({
+      fromVersion: pending?.fromVersion ?? null,
+      afterUpdate: Boolean(pending),
+      focus,
+    });
   }, []);
   const whatsNewChecked = useRef(false);
   const [gitAccounts, setGitAccounts] = useState<GitAccount[]>(() => {
@@ -936,7 +951,7 @@ function App() {
         saveLastSeenVersion(decision.nextLastSeenVersion);
       }
       if (decision.shouldShow && !settingsOpenRef.current && tourRef.current !== "active") {
-        setWhatsNew({ fromVersion: decision.fromVersion, afterUpdate: true });
+        setPostUpdateNotice({ fromVersion: decision.fromVersion, dismissed: false });
       }
     });
     return () => { cancelled = true; };
@@ -1007,7 +1022,7 @@ function App() {
     ...session.tabs.filter((tab) => tab.repository.path !== session.activePath).map((tab) => ({ id: `switch:${tab.repository.path}`, label: t("tabs.switchTo", { name: tab.repository.name }), group: t("menu.goTo"), icon: "folder-git-2", shortcut: ["Ctrl", "Tab"], disabled: busy, run: () => activate(tab.repository.path) })),
     updateCommand,
     { id: "feature-tour", label: t("tour.start"), group: viewGroup, icon: "sparkles", run: startTour },
-    { id: "app-whats-new", label: t("whatsNew.command"), group: viewGroup, icon: "sparkles", run: openWhatsNew },
+    { id: "app-whats-new", label: t("whatsNew.command"), group: viewGroup, icon: "sparkles", run: () => openWhatsNew("current") },
     ...diagnosticsCommands,
   ];
   // The start page has no repository to act on: it offers opening one, tabs, groups, zoom and settings.
@@ -1040,7 +1055,7 @@ function App() {
   return (
     <StartTour.Provider value={startTour}>
     <div className={`app-shell ${repository ? "workspace-shell" : ""}${macTitleBar ? " mac-title-bar" : ""}`}>
-      {(settingsOpen || typeof document === "undefined") && <ThemeSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} selected={theme} onChange={setTheme} editorPreferences={editorPreferences} onEditorPreferencesChange={setEditorPreferences} panelPreferences={panelPreferences} onPanelPreferencesChange={setPanelPreferences} gitAccounts={gitAccounts} onGitAccountsChange={setGitAccounts} currentGitAccount={repository && !showOpen ? repositoryAccounts[repository.path] ?? null : null} repositoryPaths={[...new Set([...session.tabs.map((tab) => tab.repository.path), ...recent.map((entry) => entry.path)])]} initialSection={settingsSection} zoom={zoom} onZoomChange={setZoom} onOpenWhatsNew={openWhatsNew} />}
+      {(settingsOpen || typeof document === "undefined") && <ThemeSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} selected={theme} onChange={setTheme} editorPreferences={editorPreferences} onEditorPreferencesChange={setEditorPreferences} panelPreferences={panelPreferences} onPanelPreferencesChange={setPanelPreferences} gitAccounts={gitAccounts} onGitAccountsChange={setGitAccounts} currentGitAccount={repository && !showOpen ? repositoryAccounts[repository.path] ?? null : null} repositoryPaths={[...new Set([...session.tabs.map((tab) => tab.repository.path), ...recent.map((entry) => entry.path)])]} initialSection={settingsSection} zoom={zoom} onZoomChange={setZoom} onOpenWhatsNew={() => openWhatsNew("current")} />}
       <header className="app-header" data-tauri-drag-region inert={tour === "active"}>
         {(session.tabs.length > 0 || groups.groups.length > 0) && <GroupSwitcher state={groups} tabs={session.tabs} busy={busy} onSwitch={(id) => void switchGroup(id)} onSelectTab={activate} onNew={() => setGroupDialog({ group: null })} onEdit={(group) => setGroupDialog({ group })} />}
         {tabs.length ? <RepositoryTabs tabs={tabs} status={tabStatus} activePath={session.activePath} showOpen={showOpen} busy={busy} busyPaths={busyPaths} onSelect={activate} onClose={closeTab} onFetch={(paths) => void fetchRepositories(paths)} groupWorktrees={panelPreferences.groupWorktreeTabs} onGroupWorktreesChange={(groupWorktreeTabs) => setPanelPreferences((current) => ({ ...current, groupWorktreeTabs }))} /> : <strong className="app-wordmark">gitilla</strong>}
@@ -1072,31 +1087,42 @@ function App() {
           <button className="icon-button open-repository" disabled={busy} onClick={() => setShowOpen((value) => !value || !repository)} aria-label={t("repository.openTitle")} title={t("repository.openTitle")}><Icon name="plus" /></button>
         )}
         {panelPreferences.singleRowHeader ? <div id="workspace-toolbar-slot" className="header-toolbar-slot" data-tauri-drag-region /> : <div className="header-spacer" data-tauri-drag-region />}
-        {desktop && appUpdate.phase === "available" && appUpdate.version && (
-          <button type="button" className="update-pill" title={t("updates.updateTo", { version: formatVersion(appUpdate.version) })} onClick={() => void runUpdateDownload()}>
-            <Icon name="arrow-down-to-line" size={12} />
-            <span>{t("updates.updateShort", { version: formatVersion(appUpdate.version) })}</span>
+        {(!repository || showOpen) && desktop && (appUpdate.currentVersion || appUpdate.version) && (
+          <button
+            type="button"
+            className={`header-version-chip${appUpdate.phase === "available" ? " is-available" : appUpdate.phase === "downloading" ? " is-downloading" : appUpdate.phase === "ready" ? " is-ready" : postUpdateNotice ? " is-post-update" : ""}`}
+            title={appUpdate.phase === "ready"
+              ? t("updates.restartToUpdate")
+              : appUpdate.phase === "available" && appUpdate.version
+                ? t("updates.statusAvailableHint", { version: formatVersion(appUpdate.version) })
+                : t("updates.openReleaseNotesHint", { version: formatVersion(appUpdate.currentVersion ?? appUpdate.version ?? "") })}
+            onClick={() => {
+              if (appUpdate.phase === "ready") void restartToUpdate();
+              else if (appUpdate.phase === "available" || appUpdate.phase === "downloading") openWhatsNew("update");
+              else openWhatsNew("current");
+            }}
+          >
+            {appUpdate.phase === "downloading" ? (
+              <>
+                <Icon name="arrow-down-to-line" size={11} />
+                <span>{formatVersion(appUpdate.version ?? appUpdate.currentVersion ?? "")}{appUpdate.percent !== null ? ` · ${appUpdate.percent}%` : ""}</span>
+              </>
+            ) : appUpdate.phase === "ready" ? (
+              <>
+                <Icon name="refresh-cw" size={11} />
+                <span>{t("updates.restart")}</span>
+              </>
+            ) : (
+              <>
+                {(appUpdate.phase === "available" || postUpdateNotice) && (
+                  <span className={`header-version-dot${postUpdateNotice && appUpdate.phase !== "available" ? " is-post" : ""}`} aria-hidden="true" />
+                )}
+                <span>{formatVersion(appUpdate.currentVersion ?? appUpdate.version ?? "")}</span>
+              </>
+            )}
           </button>
         )}
-        {desktop && appUpdate.phase === "downloading" && (
-          <button type="button" className="update-pill is-downloading" disabled aria-busy="true">
-            <span className="clone-spinner" aria-hidden="true" />
-            <span>{t("updates.downloadingShort")}</span>
-            {appUpdate.percent !== null && <span className="update-pill-pct">{appUpdate.percent}%</span>}
-          </button>
-        )}
-        {desktop && appUpdate.phase === "ready" && (
-          <button type="button" className="update-pill is-ready" title={t("updates.restartToUpdate")} onClick={() => void restartToUpdate()}>
-            <Icon name="refresh-cw" size={12} />
-            <span>{t("updates.restartToUpdate")}</span>
-          </button>
-        )}
-        {(!repository || showOpen) && desktop && appUpdate.currentVersion && appUpdate.phase !== "available" && appUpdate.phase !== "downloading" && appUpdate.phase !== "ready" && (
-          <button type="button" className="header-version-chip" title={t("updates.openAboutHint", { version: formatVersion(appUpdate.currentVersion) })} onClick={() => openSettings("about")}>
-            {formatVersion(appUpdate.currentVersion)}
-          </button>
-        )}
-        {(!repository || showOpen) && <button className="icon-button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => openSettings()}><Icon name="settings-2" />{(appUpdate.phase === "available" || appUpdate.phase === "ready") && <span className={`update-indicator-dot${appUpdate.phase === "ready" ? " is-ready" : ""}`} aria-hidden="true" />}</button>}
+        {(!repository || showOpen) && <button className="icon-button" aria-label={t("settings.title")} title={t("settings.title")} onClick={() => openSettings()}><Icon name="settings-2" /></button>}
       </header>
       <main className={repository ? "has-repository" : undefined} inert={tour === "active"}>
         {restoreFailures.length > 0 && <ToastSlot><aside className="session-warning" role="alert"><div><strong>{t("session.someRepositoriesUnavailable")}</strong><ul>{restoreFailures.map((failure) => <li key={failure.path}><code>{failure.path}</code><p>{message(failure.error)}</p></li>)}</ul></div><button className="icon-button" aria-label={t("common.close")} title={t("common.close")} onClick={() => setRestoreFailures([])}><Icon name="x" size={14} /></button></aside></ToastSlot>}
@@ -1229,7 +1255,7 @@ function App() {
         {session.tabs.length > 0 && <FileViewProvider repositoryPath={session.activePath ?? session.tabs[0].repository.path}>
         {session.tabs.map((tab, index) => { const familyKey = tabKeyFor(tab, index); return <div id={`repository-panel-${index}`} key={familyKey} className="repository-workspace" role="tabpanel" aria-labelledby={`repository-tab-${index}`} hidden={showOpen || session.activePath !== tab.repository.path}>
           <Suspense fallback={<div role="status">{t("common.loading")}</div>}>
-            <RepositoryWorkspace familyKey={familyKey} groupViewOpen={groupViewOpen} onGroupViewChange={setGroupViewOpen} groupView={!showOpen && session.activePath === tab.repository.path ? <GroupPanel state={groups} tabs={session.tabs} activePath={session.activePath} busyPaths={busyPaths} revision={tab.revision} onSelect={selectGroupRepository} onSwitch={(id) => void switchGroup(id)} onNew={() => setGroupDialog({ group: null })} onEdit={(group) => setGroupDialog({ group })} onDelete={deleteGroup} onOperation={reportOperation} onRefreshPath={refreshRepository} /> : null} onTerminalStateChange={reportTerminals} active={!showOpen && tour !== "active" && session.activePath === tab.repository.path} onOperationChange={reportOperation} onStatusChange={reportStatus} onBranchChange={reportBranchChange} paletteCommands={paletteCommands} onAccountStateChange={reportAccountState} onSettings={openSettings} editorPreferences={editorPreferences} onSplitConnectorsChange={(splitConnectors) => setEditorPreferences((current) => ({ ...current, splitConnectors }))} onWordWrapChange={(wordWrap) => setEditorPreferences((current) => ({ ...current, wordWrap }))} commitPanelInMenu={panelPreferences.commitPanelInMenu} compactGraph={panelPreferences.compactGraph} headerToolbar={panelPreferences.singleRowHeader} gitAccounts={gitAccounts} repositoryPath={tab.repository.path} repositoryName={tab.rootName ?? tab.repository.name} initialBranch={tab.repository.branch} gitDir={tab.repository.gitDir} bare={tab.repository.bare} refreshRevision={tab.revision} onRefresh={() => refreshRepository(tab.repository.path)} onOpen={() => setShowOpen(true)} onOpenRepository={(target) => selectGroupRepository(target, true)} onOpenRepositoryInPlace={(target) => void openRecentInTab(target)} onSwitchWorktree={(target) => void switchWorktreeInTab(tab.repository.path, target)} onWorktreeRemoved={(removedPath, switchToPath) => void handleWorktreeRemoved(tab.repository.path, removedPath, switchToPath)} pipelineJump={pipelineJump?.repositoryPath === tab.repository.path ? pipelineJump : null} onPipelineJumpHandled={clearPipelineJump} />
+            <RepositoryWorkspace familyKey={familyKey} groupViewOpen={groupViewOpen} onGroupViewChange={setGroupViewOpen} groupView={!showOpen && session.activePath === tab.repository.path ? <GroupPanel state={groups} tabs={session.tabs} activePath={session.activePath} busyPaths={busyPaths} revision={tab.revision} onSelect={selectGroupRepository} onSwitch={(id) => void switchGroup(id)} onNew={() => setGroupDialog({ group: null })} onEdit={(group) => setGroupDialog({ group })} onDelete={deleteGroup} onOperation={reportOperation} onRefreshPath={refreshRepository} /> : null} onTerminalStateChange={reportTerminals} active={!showOpen && tour !== "active" && session.activePath === tab.repository.path} onOperationChange={reportOperation} onStatusChange={reportStatus} onBranchChange={reportBranchChange} paletteCommands={paletteCommands} onAccountStateChange={reportAccountState} onSettings={openSettings} postUpdateNotice={postUpdateNotice} updateCalloutDismissed={Boolean(appUpdate.version && dismissedUpdateVersion === appUpdate.version)} onOpenReleaseNotes={openWhatsNew} onDownloadUpdate={() => void runUpdateDownload()} onRestartUpdate={() => void restartToUpdate()} onDismissUpdateCallout={() => { if (appUpdate.version) setDismissedUpdateVersion(appUpdate.version); }} onDismissPostUpdate={() => setPostUpdateNotice((current) => (current ? { ...current, dismissed: true } : null))} editorPreferences={editorPreferences} onSplitConnectorsChange={(splitConnectors) => setEditorPreferences((current) => ({ ...current, splitConnectors }))} onWordWrapChange={(wordWrap) => setEditorPreferences((current) => ({ ...current, wordWrap }))} commitPanelInMenu={panelPreferences.commitPanelInMenu} compactGraph={panelPreferences.compactGraph} headerToolbar={panelPreferences.singleRowHeader} gitAccounts={gitAccounts} repositoryPath={tab.repository.path} repositoryName={tab.rootName ?? tab.repository.name} initialBranch={tab.repository.branch} gitDir={tab.repository.gitDir} bare={tab.repository.bare} refreshRevision={tab.revision} onRefresh={() => refreshRepository(tab.repository.path)} onOpen={() => setShowOpen(true)} onOpenRepository={(target) => selectGroupRepository(target, true)} onOpenRepositoryInPlace={(target) => void openRecentInTab(target)} onSwitchWorktree={(target) => void switchWorktreeInTab(tab.repository.path, target)} onWorktreeRemoved={(removedPath, switchToPath) => void handleWorktreeRemoved(tab.repository.path, removedPath, switchToPath)} pipelineJump={pipelineJump?.repositoryPath === tab.repository.path ? pipelineJump : null} onPipelineJumpHandled={clearPipelineJump} />
           </Suspense>
         </div>; })}
         </FileViewProvider>}
@@ -1299,7 +1325,18 @@ function App() {
         {!session.tabs.length && !restoring && !recent.length && !linkedFolders.length && openMode === "open" && <aside className="empty-state"><BrandMark size={32} /><h2>{t("repository.noneOpen")}</h2><p>{t("welcome.description")}</p></aside>}
       </main>
       {pendingClose && <ConfirmDialog title={t("window.terminateTerminalsTitle")} description={t("window.terminateTerminalsDescription")} confirm={t("window.terminateAndClose")} busy={busy || (pendingClose.path ? busyPaths.has(pendingClose.path) : busyPaths.size > 0)} onConfirm={() => void confirmClose()} onClose={() => setPendingClose(null)} />}
-      {whatsNew && <WhatsNewDialog currentVersion={appUpdate.currentVersion} fromVersion={whatsNew.fromVersion} afterUpdate={whatsNew.afterUpdate} onClose={() => setWhatsNew(null)} />}
+      {whatsNew && (
+        <WhatsNewDialog
+          currentVersion={appUpdate.currentVersion}
+          fromVersion={whatsNew.fromVersion}
+          afterUpdate={whatsNew.afterUpdate}
+          initialFocus={whatsNew.focus}
+          updateState={appUpdate}
+          onDownloadUpdate={() => void runUpdateDownload()}
+          onRestartUpdate={() => void restartToUpdate()}
+          onClose={() => setWhatsNew(null)}
+        />
+      )}
       <CommandPalette active={(showOpen || !repository) && !restoring && tour !== "active"} commands={buildStartCommands} />
       <Toasts />
       {tour === "invite" && startupReady && !restoring && !settingsOpen && !whatsNew && !groupDialog && !detectedFolder && !pendingClose && <TourInvite start={startTour} dismiss={closeTour} />}

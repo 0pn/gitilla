@@ -1,83 +1,158 @@
 .whats-new-dialog {
-  width: min(560px, calc(100vw - 32px));
+  width: min(700px, calc(100vw - 32px));
+  height: min(520px, calc(100vh - 48px));
   padding: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-radius: var(--radius-l);
 }
 
 .whats-new-dialog:focus {
   outline: none;
 }
 
-.whats-new-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 18px 20px 16px;
-  border-bottom: 1px solid var(--divider);
+.whats-new-shell {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
 }
 
-.whats-new-brand {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-l);
-  background: var(--bg);
-  border: 1px solid var(--divider);
-  display: grid;
-  place-items: center;
+/* Left release index */
+.whats-new-nav {
+  background: var(--chrome);
+  border-right: 1px solid var(--divider);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 8px;
+}
+
+.whats-new-nav-heading {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 2px 8px 8px;
   flex: none;
 }
 
-.whats-new-header-text {
+.whats-new-nav-list {
   flex: 1;
-  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
 }
 
-.whats-new-title-row {
+.git-dialog button.whats-new-ver-btn {
+  width: 100%;
+  height: auto;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.git-dialog button.whats-new-ver-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.git-dialog button.whats-new-ver-btn.is-selected {
+  background: var(--raised);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.git-dialog button.whats-new-ver-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.whats-new-ver-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.whats-new-ver-row strong {
+  font: 600 12px var(--mono);
+  color: inherit;
+}
+
+.whats-new-ver-btn small {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.whats-new-ver-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.whats-new-ver-dot.is-update {
+  background: var(--accent);
+}
+
+.whats-new-ver-dot.is-ready,
+.whats-new-ver-dot.is-current {
+  background: var(--green);
+}
+
+/* Right editorial document */
+.whats-new-doc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+}
+
+.whats-new-doc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 13px;
+  border-bottom: 1px solid var(--divider);
+  flex: none;
+}
+
+.whats-new-doc-title-group {
+  min-width: 0;
 }
 
 .whats-new-dialog h2 {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 
 .whats-new-subtitle {
   margin: 3px 0 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted);
-}
-
-.git-dialog select.whats-new-version-select {
-  width: auto;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  background: var(--raised);
-  color: var(--text);
-  font: 600 11px var(--mono);
-  cursor: pointer;
-}
-
-.git-dialog select.whats-new-version-select:hover {
-  background: var(--hover);
-}
-
-.whats-new-version-chip {
-  padding: 2px 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  background: var(--raised);
-  color: var(--text);
-  font: 600 11px var(--mono);
 }
 
 .whats-new-close {
@@ -98,207 +173,114 @@
 }
 
 .whats-new-body {
-  padding: 16px 20px;
-  max-height: min(60vh, 440px);
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  padding: 6px 20px 16px;
+  scrollbar-width: thin;
 }
 
-.whats-new-summary-bar {
+.whats-new-error {
+  margin: 10px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--red-border);
+  border-radius: var(--radius-s);
+  background: var(--red-bg);
+  color: var(--red);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.whats-new-rows {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-bottom: 12px;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.whats-new-counts {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.whats-new-count-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.whats-new-kind-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--muted);
-}
-
-.whats-new-kind-dot.is-added { background: var(--green); }
-.whats-new-kind-dot.is-changed { background: var(--blue); }
-.whats-new-kind-dot.is-fixed { background: var(--yellow); }
-.whats-new-kind-dot.is-removed { background: var(--red); }
-.whats-new-kind-dot.is-security { background: var(--accent); }
-
-.whats-new-hint {
-  color: var(--muted);
-  opacity: 0.78;
-}
-
-.whats-new-group {
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-l);
-  background: var(--bg);
-  overflow: hidden;
+  flex-direction: column;
 }
 
 .whats-new-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--divider);
+  align-items: baseline;
 }
 
 .whats-new-row:last-child {
   border-bottom: 0;
 }
 
-.whats-new-row-trigger,
-.whats-new-row-static {
-  width: 100%;
-  padding: 11px 12px;
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 14px;
-  align-items: start;
-  gap: 10px;
-  text-align: left;
-}
-
-.whats-new-row-static {
-  grid-template-columns: 18px minmax(0, 1fr);
-}
-
-.whats-new-row-trigger {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.whats-new-row-trigger:hover {
-  background: var(--hover);
-}
-
-.whats-new-row-trigger:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.whats-new-row-badge {
-  width: 18px;
-  height: 18px;
-  margin-top: 1px;
-  border-radius: var(--radius-s);
-  background: var(--raised);
-  color: var(--muted);
-  display: grid;
-  place-items: center;
-  font: 600 11px/1 var(--mono);
-  flex: none;
-}
-
-.whats-new-row-badge.is-added { background: var(--green-bg); color: var(--green); }
-.whats-new-row-badge.is-changed { background: var(--blue-bg); color: var(--blue); }
-.whats-new-row-badge.is-fixed { background: var(--yellow-bg); color: var(--yellow); }
-.whats-new-row-badge.is-removed { background: var(--red-bg); color: var(--red); }
-.whats-new-row-badge.is-security { background: var(--selected); color: var(--accent); }
-
-.whats-new-row-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.whats-new-row-title {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
-.whats-new-row-title code {
-  font: 600 12px var(--mono);
-}
-
-.whats-new-row-preview {
-  font-size: 12px;
-  font-weight: 400;
+.whats-new-row-tag {
+  font: 500 10.5px var(--mono);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.whats-new-row-chevron {
-  margin-top: 3px;
-  color: var(--muted);
-  opacity: 0.7;
-  display: grid;
-  place-items: center;
-  transition: transform 140ms ease, opacity 140ms ease;
+.whats-new-row-tag.is-added {
+  color: var(--green);
 }
 
-.whats-new-row.is-open .whats-new-row-chevron {
-  transform: rotate(90deg);
-  opacity: 1;
+.whats-new-row-tag.is-changed,
+.whats-new-row-tag.is-security {
+  color: var(--accent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .whats-new-row-chevron {
-    transition: none;
-  }
+.whats-new-row-tag.is-removed {
+  color: var(--red);
 }
 
-.whats-new-row-detail {
-  padding: 0 14px 12px 40px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--muted);
+.whats-new-row-content {
+  min-width: 0;
   user-select: text;
   -webkit-user-select: text;
 }
 
-.whats-new-row-detail p {
-  margin: 0;
-  white-space: normal;
+.whats-new-row-title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 
-.whats-new-row-detail strong {
+.whats-new-row-title code {
+  font: 600 11.5px var(--mono);
+}
+
+.whats-new-row-body {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.whats-new-row-body strong,
+.whats-new-sublist strong {
   font-weight: 600;
   color: var(--text);
 }
 
-.whats-new-row-detail code {
+.whats-new-row-body code,
+.whats-new-sublist code {
   font: 11px var(--mono);
   color: var(--text);
 }
 
-.whats-new-row-detail a,
-.whats-new-row-title a {
+.whats-new-row-content a {
   color: var(--accent);
   text-decoration: none;
 }
 
-.whats-new-row-detail a:hover,
-.whats-new-row-title a:hover {
+.whats-new-row-content a:hover {
   text-decoration: underline;
 }
 
-.whats-new-row-detail a:focus-visible {
+.whats-new-row-content a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
   border-radius: 2px;
@@ -314,23 +296,41 @@
 
 .whats-new-sublist li {
   font-size: 11.5px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--muted);
+}
+
+.whats-new-empty-box {
+  padding: 20px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 
 .whats-new-empty {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
+  line-height: 1.5;
+}
+
+.git-dialog button.whats-new-link-inline {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--text);
 }
 
 .whats-new-footer {
   margin: 0 !important;
-  padding: 12px 20px;
+  padding: 10px 18px;
   border-top: 1px solid var(--divider);
+  background: var(--chrome);
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: none;
 }
 
 .git-dialog label.whats-new-auto-toggle {
@@ -362,7 +362,40 @@
   color: var(--text) !important;
 }
 
-@media (max-width: 520px) {
+.git-dialog button.whats-new-ready-btn {
+  background: var(--green-bg);
+  border-color: var(--green-border);
+  color: var(--green);
+  font-weight: 600;
+}
+
+.git-dialog button.whats-new-ready-btn:hover {
+  background: color-mix(in srgb, var(--green) 22%, var(--bg));
+}
+
+@media (max-width: 580px) {
+  .whats-new-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .whats-new-nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--divider);
+    padding: 8px 10px;
+  }
+  .whats-new-nav-list {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .git-dialog button.whats-new-ver-btn {
+    width: auto;
+    flex: none;
+  }
+  .whats-new-row {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
   .whats-new-footer {
     flex-wrap: wrap;
   }
