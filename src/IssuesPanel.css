@@ -10,7 +10,7 @@
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .issues-view[hidden] { display: none; }
 .issues-view button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -44,17 +44,17 @@
   border-radius: var(--radius-s);
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   flex: none;
 }
 .issues-view .issues-back:hover:enabled { background: var(--hover); }
-.issues-back kbd { height: 17px; min-width: 0; padding: 0 5px; font-size: 10px; color: var(--muted); }
+.issues-back kbd { height: 17px; min-width: 0; padding: 0 5px; font-size: var(--fs-2xs); color: var(--muted); }
 .issues-divider { width: 1px; height: 16px; background: var(--divider); flex: none; }
 .issues-breadcrumb { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.issues-breadcrumb h2 { margin: 0; font-size: 13px; font-weight: 600; flex: none; }
+.issues-breadcrumb h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; flex: none; }
 .issues-slash { color: var(--muted); opacity: .55; flex: none; }
-.issues-project { color: var(--muted); font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.issues-project { color: var(--muted); font: var(--fs-xs) var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .issues-bar-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .issues-sync-pill {
   display: inline-flex;
@@ -65,7 +65,7 @@
   background: var(--raised);
   border: 1px solid var(--divider);
   color: var(--muted);
-  font: 500 11px/1 var(--mono);
+  font: 500 var(--fs-xs)/1 var(--mono);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -119,7 +119,7 @@
   border-radius: 4px;
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -143,7 +143,7 @@
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-family: var(--sans);
 }
 .issues-view .issues-search input:focus { border-color: var(--accent-border); outline: none; }
@@ -171,7 +171,7 @@
   border-radius: 6px;
   background: var(--bg);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .issues-view .issues-facet-select.is-filtered {
   border-color: var(--accent-border);
@@ -181,14 +181,14 @@
 }
 .issues-view .issues-facet-select:focus { border-color: var(--accent-border); outline: none; }
 
-.issues-active-filters { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--muted); }
+.issues-active-filters { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--fs-2xs); color: var(--muted); }
 .issues-view .issues-clear-filters {
   padding: 2px 7px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--raised);
   color: var(--text);
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   font-weight: 500;
 }
 .issues-view .issues-clear-filters:hover:enabled { border-color: var(--accent-border); background: var(--hover); }
@@ -220,7 +220,7 @@
 .issue-row-body { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .issue-row-title {
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 1.35;
   display: -webkit-box;
@@ -237,7 +237,7 @@
   align-items: center;
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 500;
   line-height: 1.35;
   border: 1px solid color-mix(in srgb, var(--label-color, var(--muted)) 45%, var(--border));
@@ -254,11 +254,11 @@
   align-items: center;
   gap: 5px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   white-space: nowrap;
   min-width: 0;
 }
-.issue-row-num { font: 500 10.5px var(--mono); color: var(--muted); flex: none; }
+.issue-row-num { font: 500 var(--fs-2xs) var(--mono); color: var(--muted); flex: none; }
 .issue-row-author { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .issue-row-time { flex: none; font-variant-numeric: tabular-nums; }
 .issue-row-comments {
@@ -266,7 +266,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font: 10.5px var(--mono);
+  font: var(--fs-2xs) var(--mono);
   font-variant-numeric: tabular-nums;
   flex: none;
 }
@@ -274,13 +274,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--raised);
   border: 1px solid var(--border);
   color: var(--text);
-  font: 600 9px/1 var(--sans);
+  font: 600 var(--fs-2xs)/1 var(--sans);
   flex: none;
 }
 
@@ -292,8 +292,8 @@
   border-top: 1px solid var(--divider);
   background: var(--panel);
 }
-.issues-pagination { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--muted); font-size: 11px; }
-.issues-view .issues-pagination button { padding: 4px 8px; font-size: 11px; font-weight: 500; }
+.issues-pagination { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--muted); font-size: var(--fs-xs); }
+.issues-view .issues-pagination button { padding: 4px 8px; font-size: var(--fs-xs); font-weight: 500; }
 
 /* 4. Right Detail Pane */
 .issue-detail {
@@ -320,32 +320,32 @@
   gap: 5px;
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   border: 1px solid var(--border);
   background: var(--raised);
 }
 .issue-status-badge[data-state="open"] { color: var(--green); background: var(--green-bg); border-color: var(--green-border); }
 .issue-status-badge[data-state="closed"] { color: var(--purple); background: var(--purple-bg); border-color: var(--purple-border); }
-.issue-detail-num { font: 600 12px/1 var(--mono); color: var(--muted); }
-.issue-detail-byline { color: var(--muted); font-size: 11.5px; }
+.issue-detail-num { font: 600 var(--fs-sm)/1 var(--mono); color: var(--muted); }
+.issue-detail-byline { color: var(--muted); font-size: var(--fs-xs); }
 .issue-detail-byline strong { color: var(--text); font-weight: 500; }
 .issues-view .issue-open-browser {
   margin-left: auto;
-  height: 26px;
-  padding: 0 9px;
+  height: 30px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
 }
 .issues-view .issue-open-browser:hover:enabled { color: var(--text); background: var(--hover); border-color: var(--accent-border); }
 
 .issue-detail-title {
   margin: 0;
-  font-size: 15.5px;
+  font-size: 17.5px;
   font-weight: 600;
   color: var(--text);
   letter-spacing: -.01em;
@@ -364,7 +364,7 @@
   background: var(--bg);
   border: 1px solid var(--border);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .issue-meta-chip > .icon { color: var(--muted); }
 
@@ -377,7 +377,7 @@
   border-radius: var(--radius-s);
   background: var(--raised);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -389,7 +389,7 @@
   font-weight: 600;
 }
 .issues-view .issue-action-btn.is-primary:hover:enabled { background: color-mix(in srgb, var(--accent) 24%, var(--bg)); }
-.issue-action-btn code { font: 600 11px var(--mono); color: var(--accent); }
+.issue-action-btn code { font: 600 var(--fs-xs) var(--mono); color: var(--accent); }
 
 /* Detail body & comments scroll area */
 .issue-detail-scroll {
@@ -408,13 +408,13 @@
   border-radius: var(--radius-l);
   background: var(--panel);
 }
-.issue-body-empty { margin: 0; color: var(--muted); font-style: italic; font-size: 12px; }
+.issue-body-empty { margin: 0; color: var(--muted); font-style: italic; font-size: var(--fs-sm); }
 
 .issue-comments-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: .06em;
@@ -434,7 +434,7 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--divider);
   background: color-mix(in srgb, var(--text) 3%, var(--panel));
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .issue-comment-head strong { color: var(--text); font-weight: 600; }
 .issue-comment-role {
@@ -442,10 +442,10 @@
   border-radius: 999px;
   border: 1px solid var(--border);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   text-transform: capitalize;
 }
-.issue-comment-head time { margin-left: auto; color: var(--muted); font-size: 11px; }
+.issue-comment-head time { margin-left: auto; color: var(--muted); font-size: var(--fs-xs); }
 .issue-comment-body { padding: 12px 14px; }
 .issue-comments-truncated {
   display: flex;
@@ -458,7 +458,7 @@
   border-radius: var(--radius-s);
   background: var(--panel);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 
 .issues-empty-detail {
@@ -473,8 +473,8 @@
   color: var(--muted);
   background: var(--bg);
 }
-.issues-empty-detail h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
-.issues-empty-detail p { margin: 0; max-width: 340px; font-size: 12px; line-height: 1.5; }
+.issues-empty-detail h4 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text); }
+.issues-empty-detail p { margin: 0; max-width: 340px; font-size: var(--fs-sm); line-height: 1.5; }
 
 .issues-view .issues-error {
   margin: 10px 14px;
@@ -486,7 +486,7 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.issues-view .issues-error pre { margin: 6px 0 0; white-space: pre-wrap; font: 11px var(--mono); }
+.issues-view .issues-error pre { margin: 6px 0 0; white-space: pre-wrap; font: var(--fs-xs) var(--mono); }
 
 @media (max-width: 760px) {
   .workspace-root .repository-content.issues-open.issues-open { --rail-width: 44px; }
