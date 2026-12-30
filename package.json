@@ -1,7 +1,7 @@
 {
   "name": "gitilla",
   "private": true,
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "Fast, keyboard-friendly desktop Git client built with Tauri, React, and Rust",
   "license": "Apache-2.0",
   "homepage": "https://github.com/gitilla/gitilla",

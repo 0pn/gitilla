@@ -5,14 +5,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Changed
-
-- Gitilla’s original software and documentation now use the [Apache License 2.0](LICENSE). [Branding terms](BRANDING.md) permit redistributing unchanged official packages. Earlier releases keep their original licenses.
-- Ending a bisect now checks the session before resetting and reports commits that may need a branch.
+## [0.12.0] - 2026-12-30
 
 ### Added
 
-- **Local SSH agents in Git accounts**: an account can use the keys held by the SSH agents on the computer instead of a private key file. Gitilla lists the keys of every agent it finds and connects through the one that holds the chosen key, or follows the SSH configuration if none is chosen. The chosen key is used also when Git runs in a terminal. If no agent has that key, the operation stops instead of signing in with another one.
+- **Pull Requests & Merge Requests panel** ([#44](https://github.com/gitilla/gitilla/pull/44)): browse, create, review, comment on, approve, and merge pull/merge requests for GitHub, GitLab, and Forgejo/Gitea directly inside Gitilla, with a rich Markdown composer, diff review, and branch checkout.
+- **Browse & clone from connected providers**: search and clone repositories from linked GitHub, GitLab, and Forgejo/Gitea accounts directly from the clone dialog, with namespace and visibility filters, HTTPS/SSH selection, and automatic account binding.
+- **Local SSH agents in Git accounts** ([#40](https://github.com/gitilla/gitilla/pull/40)): authenticate Git accounts using keys held by local SSH agents without a private key file—Gitilla discovers running agents, connects through the agent holding the chosen key (including inside the integrated terminal), and stops instead of falling back to another identity if the key is unavailable.
+- **Linked project folders**: link local workspace folders on the start screen to discover, organize, and open Git repositories in a dedicated folder explorer view.
+- **Rich GFM Markdown rendering** ([#43](https://github.com/gitilla/gitilla/pull/43)): safely render GitHub Flavored Markdown HTML blocks, collapsible `<details>`/`<summary>` sections, and tables across pull requests, issues, and commit explanations.
+
+### Changed
+
+- **Apache License 2.0 & branding terms**: Gitilla’s original software and documentation now use the [Apache License 2.0](https://github.com/gitilla/gitilla/blob/main/LICENSE). [Branding terms](https://github.com/gitilla/gitilla/blob/main/BRANDING.md) permit redistributing unchanged official packages. Earlier releases keep their original licenses.
+- **Non-intrusive update flow & release notes** ([#46](https://github.com/gitilla/gitilla/pull/46)): moved update availability, download progress, and restart controls into the status bar, paired with a redesigned 2-column What's New release notes modal.
+- **Visual hierarchy & start screen navigation** ([#47](https://github.com/gitilla/gitilla/pull/47)): refined proximity grouping across the commit form and repository workspace, added an active New tab indicator, and enabled `Escape` to return from the start screen.
+- **Safer bisect termination**: ending a bisect now checks the session before resetting and reports commits that may need a branch.
+
+### Fixed
+
+- **Overlay panels first-open flicker** ([#42](https://github.com/gitilla/gitilla/pull/42)): eliminated layout grid flicker and duplicate API fetches when opening Pull Requests, Issues, and Pipelines panels for the first time.
+- **First-launch feature tour** ([#41](https://github.com/gitilla/gitilla/pull/41)): show the interactive feature tour invite on the start screen for new installations.
+- **Pipeline log formatting**: properly style GitHub Actions `[command]` and `##[debug]` lines and strip leading UTF-8 BOM characters from downloaded job logs.
 
 ## [0.11.1] - 2026-12-28
 
