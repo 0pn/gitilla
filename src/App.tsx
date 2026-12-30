@@ -637,6 +637,28 @@ function App() {
     };
   }, [startMenuOpen]);
 
+  // Escape steps back inside the New tab / Start screen: form -> linked folder -> return to active repository.
+  useEffect(() => {
+    if (!showOpen || busy || tour === "active" || settingsOpen || whatsNew || groupDialog || detectedFolder || pendingClose || startMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (document.querySelector("dialog[open], [role=\"menu\"]")) return;
+      if (event.target instanceof Element && event.target.closest(".app-header details[open]")) return;
+      if (openMode !== "open") {
+        event.preventDefault();
+        setOpenMode("open");
+      } else if (expandedFolderPath !== null) {
+        event.preventDefault();
+        setExpandedFolderPath(null);
+      } else if (repository) {
+        event.preventDefault();
+        setShowOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showOpen, busy, tour, settingsOpen, whatsNew, groupDialog, detectedFolder, pendingClose, startMenuOpen, openMode, expandedFolderPath, repository]);
+
   // Open/close the native <dialog> when auto-detecting a project container folder.
   useEffect(() => {
     const dialog = detectedDialogRef.current;
@@ -1036,7 +1058,19 @@ function App() {
             {activeClone.percent !== null && <span className="clone-tab-pill-pct">{activeClone.percent}%</span>}
           </button>
         )}
-        <button className="icon-button open-repository" disabled={busy} onClick={() => setShowOpen((value) => !value || !repository)} aria-label={showOpen && repository ? t("repository.returnTo") : t("repository.openTitle")} title={showOpen && repository ? t("repository.returnTo") : t("repository.openTitle")}><Icon name={showOpen && repository ? "x" : "plus"} /></button>
+        {showOpen && repository ? (
+          <div className="repository-tab-item is-new-tab" data-active={!(activeClone && openMode === "clone")}>
+            <button type="button" className="repository-tab" disabled={busy} onClick={() => setOpenMode("open")}>
+              <Icon name="plus" size={13} />
+              <span>{t("tabs.newTab")}</span>
+            </button>
+            <button type="button" className="icon-button close-repository-tab open-repository" disabled={busy} onClick={() => setShowOpen(false)} aria-label={t("repository.returnTo")} title={t("repository.returnTo")}>
+              <Icon name="x" size={12} />
+            </button>
+          </div>
+        ) : (
+          <button className="icon-button open-repository" disabled={busy} onClick={() => setShowOpen((value) => !value || !repository)} aria-label={t("repository.openTitle")} title={t("repository.openTitle")}><Icon name="plus" /></button>
+        )}
         {panelPreferences.singleRowHeader ? <div id="workspace-toolbar-slot" className="header-toolbar-slot" data-tauri-drag-region /> : <div className="header-spacer" data-tauri-drag-region />}
         {desktop && appUpdate.phase === "available" && appUpdate.version && (
           <button type="button" className="update-pill" title={t("updates.updateTo", { version: formatVersion(appUpdate.version) })} onClick={() => void runUpdateDownload()}>

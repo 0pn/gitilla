@@ -2509,6 +2509,7 @@
   "tabs.fetchAll": "Fetch all open repositories ({count})",
   "tabs.fetchAll_one": "Fetch the open repository",
   "tabs.closeRepositoryTab": "Close repository tab",
+  "tabs.newTab": "New tab",
   "tabs.openRepositories": "Open repositories",
   "tabs.switchTo": "Switch to {name}",
   "tabs.waitForOperation": "Wait for the operation to finish",
