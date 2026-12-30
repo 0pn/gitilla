@@ -187,7 +187,7 @@ const SECTION = /section_(start|end):(\d+):([^\r\n[]+?)(?:\[([^\]\r\n]*)\])?\r(?
 const GH_TIMESTAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) (.*)$/;
 const GH_GROUP = /^##\[group\](.*)$/;
 const GH_ENDGROUP = /^##\[endgroup\]\s*$/;
-const GH_ANNOTATION = /^##\[(error|warning|notice|command)\](.*)$/;
+const GH_ANNOTATION = /^(?:##\[(error|warning|notice|debug|command)\]|\[(command)\])(.*)$/;
 
 function colorFrom256(index: number): LogColor {
   if (index < 16) return index;
@@ -251,7 +251,7 @@ export function parseJobLog(raw: string): LogLine[] {
       header = undefined;
     }
   };
-  for (const rawLine of raw.replace(OSC, "").split(/\r?\n/)) {
+  for (const rawLine of raw.replace(/^\uFEFF/, "").replace(OSC, "").split(/\r?\n/)) {
     let line = rawLine;
     let ghEpoch: number | null = null;
     const tsMatch = GH_TIMESTAMP.exec(line);
@@ -276,8 +276,9 @@ export function parseJobLog(raw: string): LogLine[] {
     }
     const annMatch = GH_ANNOTATION.exec(line);
     if (annMatch) {
-      const [, kind, rest] = annMatch;
-      const sgr = kind === "error" ? "1;31" : kind === "warning" ? "33" : kind === "command" ? "1;36" : "34";
+      const kind = annMatch[1] ?? annMatch[2];
+      const rest = annMatch[3];
+      const sgr = kind === "error" ? "1;31" : kind === "warning" ? "33" : kind === "debug" ? "2;90" : kind === "command" ? "1;36" : "34";
       emit(`\x1b[${sgr}m${rest}\x1b[0m`);
       continue;
     }

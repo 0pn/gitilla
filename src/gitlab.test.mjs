@@ -110,6 +110,29 @@ test('job logs keep ANSI styles as spans across lines', async () => {
   ]);
 });
 
+test('GitHub Actions job logs style [command], ##[...] annotations and strip leading BOM timestamps', async () => {
+  const { parseJobLog } = await import('./gitlab.ts');
+  const raw = [
+    '\uFEFF2026-12-30T07:00:00.0000000Z ##[group]Run checkout',
+    '2026-12-30T07:00:01.0000000Z [command]"C:\\Program Files\\Git\\bin\\git.exe" status',
+    '2026-12-30T07:00:02.0000000Z ##[command]npm test',
+    '2026-12-30T07:00:03.0000000Z ##[warning]Deprecated API',
+    '2026-12-30T07:00:04.0000000Z ##[error]Build failed',
+    '2026-12-30T07:00:05.0000000Z ##[debug]Verbose trace',
+    '2026-12-30T07:00:06.0000000Z ##[endgroup]',
+  ].join('\n');
+  const lines = parseJobLog(raw);
+  assert.equal(lines[0].header?.name, 'Run checkout');
+  assert.equal(lines[0].header?.end, lines[0].header.start + 6);
+  assert.deepEqual(lines.slice(1).map((line) => line.spans), [
+    [{ text: '"C:\\Program Files\\Git\\bin\\git.exe" status', style: { bold: true, fg: 6 } }],
+    [{ text: 'npm test', style: { bold: true, fg: 6 } }],
+    [{ text: 'Deprecated API', style: { fg: 3 } }],
+    [{ text: 'Build failed', style: { bold: true, fg: 1 } }],
+    [{ text: 'Verbose trace', style: { dim: true, fg: 8 } }],
+  ]);
+});
+
 test('job log sections become nested collapsible headers with durations', async () => {
   const { parseJobLog } = await import('./gitlab.ts');
   const text = 'start\nsection_start:100:outer[collapsed=true]\r\x1b[0K\x1b[36mOuter\x1b[0m\nsection_start:101:inner\r\x1b[0K\nline\nsection_end:104:inner\r\x1b[0Ksection_end:160:outer\r\x1b[0K\nend\n';
