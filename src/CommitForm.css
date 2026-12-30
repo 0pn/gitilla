@@ -20,7 +20,8 @@
 .commit-ai-menu > button small { font-size: 11px; line-height: 1.35; color: var(--muted); }
 @keyframes generate-message-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .commit-form .generate-message.is-generating::after { animation-duration: 2.4s; } }
-.commit-form fieldset { display: flex; flex-direction: column; gap: 8px; padding: 0; margin: 0; border: 0; min-width: 0; }
+.commit-form fieldset { display: flex; flex-direction: column; gap: 0; padding: 0; margin: 0; border: 0; min-width: 0; }
+.commit-message-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .commit-summary-field { position: relative; display: flex; align-items: center; }
 .commit-summary-field input { flex: 1; width: 100%; height: 32px; padding: 6px 34px 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-s); font-family: inherit; font-size: 13px; background: var(--bg); }
 .commit-summary-tools { position: absolute; right: 8px; display: flex; align-items: center; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -48,7 +49,8 @@
 .commit-description[open] .commit-description-preview { display: none; }
 .commit-description > textarea { display: block; margin-top: 6px; }
 .commit-description:not([open]) > :not(summary) { display: none; }
-.commit-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; border-top: 1px solid var(--divider); }
+.commit-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--divider); }
+.commit-submit-group { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; min-width: 0; }
 .commit-options details { margin-left: auto; }
 .commit-options summary, .skip-hooks-warning { display: flex; align-items: center; gap: 5px; }
 .commit-options summary { min-height: 24px; justify-content: flex-end; flex-wrap: wrap; font-size: 12px; color: var(--muted); list-style: none; cursor: pointer; }

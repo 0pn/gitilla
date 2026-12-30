@@ -1484,7 +1484,7 @@ test('commit description starts collapsed and restores the repository disclosure
   const props = { repositoryPath: '/compact-commit', branch: 'main', head: null, staged: 1, conflicts: 0, pending: false, loading: false, onCommit: async () => {} };
   const compact = renderToStaticMarkup(createElement(CommitForm, props));
   assert.match(compact, /Commit di 1 file/);
-  assert.match(compact, /commit-message-tools.*commit-description.*commit-ai-split.*commit-options.*<details>.*Opzioni.*Salta hook/);
+  assert.match(compact, /commit-message-group.*commit-summary-field.*commit-message-tools.*commit-description.*commit-ai-split.*commit-options.*<details>.*Opzioni.*Salta hook.*commit-submit-group.*create-commit/);
   assert.doesNotMatch(compact.match(/<details class="commit-description"[^>]*>/)?.[0] ?? '', / open=/);
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   try {
