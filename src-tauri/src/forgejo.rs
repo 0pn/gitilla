@@ -671,6 +671,7 @@ fn send_with_token(
     token: &str,
     method: &str,
     url: &Url,
+    body: Option<&serde_json::Value>,
 ) -> Result<Response> {
     {
         let cooldowns = state
@@ -690,19 +691,46 @@ fn send_with_token(
 
     let agent = http_agent(state);
     let authorization = format!("token {token}");
-    let call = match method {
-        "GET" => agent
+    let call = match (method, body) {
+        ("GET", None) => agent
             .get(url.as_str())
             .header("Authorization", &authorization)
             .header("Accept", "application/json, text/plain;q=0.9, */*;q=0.8")
             .header("User-Agent", "Gitilla")
             .call(),
-        "POST" => agent
+        ("POST", Some(body)) => agent
+            .post(url.as_str())
+            .header("Authorization", &authorization)
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "Gitilla")
+            .send(&serde_json::to_vec(body).map_err(|_| ApiError::new("invalid_request"))?[..]),
+        ("POST", None) => agent
             .post(url.as_str())
             .header("Authorization", &authorization)
             .header("Accept", "application/json")
             .header("User-Agent", "Gitilla")
             .send_empty(),
+        ("PATCH", Some(body)) => agent
+            .patch(url.as_str())
+            .header("Authorization", &authorization)
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "Gitilla")
+            .send(&serde_json::to_vec(body).map_err(|_| ApiError::new("invalid_request"))?[..]),
+        ("PUT", Some(body)) => agent
+            .put(url.as_str())
+            .header("Authorization", &authorization)
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "Gitilla")
+            .send(&serde_json::to_vec(body).map_err(|_| ApiError::new("invalid_request"))?[..]),
+        ("DELETE", None) => agent
+            .delete(url.as_str())
+            .header("Authorization", &authorization)
+            .header("Accept", "application/json")
+            .header("User-Agent", "Gitilla")
+            .call(),
         _ => return Err(ApiError::new("invalid_request")),
     };
 
@@ -829,13 +857,14 @@ fn cached_token(state: &Forgejo, instance: &Url) -> Result<Option<String>> {
     }
 }
 
-fn request(
+fn request_with_body(
     state: &Forgejo,
     instance: &Url,
     method: &str,
     segments: &[&str],
     query: &[(&str, String)],
     override_token: Option<&str>,
+    body: Option<&serde_json::Value>,
 ) -> Result<Response> {
     if override_token.is_none() {
         let auth_errors = state
@@ -864,7 +893,18 @@ fn request(
             pairs.append_pair(k, v);
         }
     }
-    send_with_token(state, instance, token, method, &url)
+    send_with_token(state, instance, token, method, &url, body)
+}
+
+fn request(
+    state: &Forgejo,
+    instance: &Url,
+    method: &str,
+    segments: &[&str],
+    query: &[(&str, String)],
+    override_token: Option<&str>,
+) -> Result<Response> {
+    request_with_body(state, instance, method, segments, query, override_token, None)
 }
 
 fn decode<T: DeserializeOwned>(response: Response) -> Result<T> {
@@ -900,9 +940,19 @@ impl<'a> RepoApi<'a> {
     }
 
     fn request(&self, method: &str, tail: &[&str], query: &[(&str, String)]) -> Result<Response> {
+        self.request_json(method, tail, query, None)
+    }
+
+    fn request_json(
+        &self,
+        method: &str,
+        tail: &[&str],
+        query: &[(&str, String)],
+        body: Option<&serde_json::Value>,
+    ) -> Result<Response> {
         let mut segments = vec!["repos", self.owner.as_str(), self.repo.as_str()];
         segments.extend_from_slice(tail);
-        request(self.state, &self.instance, method, &segments, query, None)
+        request_with_body(self.state, &self.instance, method, &segments, query, None, body)
     }
 
     fn run_web_url(&self, run_number: u64) -> String {
@@ -1890,6 +1940,373 @@ pub async fn forgejo_issue_detail(
     .map_err(|_| ApiError::new("internal"))?
 }
 
+#[derive(Debug, Deserialize)]
+struct ApiForgejoPullFull {
+    number: u64,
+    title: String,
+    state: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    merged: bool,
+    #[serde(default)]
+    merged_at: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    user: Option<ApiForgejoIssueUser>,
+    #[serde(default)]
+    requested_reviewers: Option<Vec<ApiForgejoIssueUser>>,
+    #[serde(default)]
+    labels: Option<Vec<ApiForgejoLabel>>,
+    #[serde(default)]
+    comments: u64,
+    head: PullRef,
+    base: PullRef,
+    created_at: String,
+    #[serde(default)]
+    updated_at: Option<String>,
+    html_url: String,
+}
+
+impl ApiForgejoPullFull {
+    fn into_summary_and_body(self) -> (crate::pull_requests::PullRequestSummary, String) {
+        let merged = self.merged
+            || self
+                .merged_at
+                .as_deref()
+                .is_some_and(|v| !v.trim().is_empty());
+        let body = self.body.unwrap_or_default();
+        let summary = crate::pull_requests::PullRequestSummary {
+            number: self.number,
+            title: self.title,
+            state: crate::pull_requests::normalize_pr_state(&self.state, merged),
+            draft: self.draft,
+            source_branch: self.head.reference,
+            target_branch: self.base.reference,
+            source_project_id: self.head.repo.map(|r| r.id),
+            target_project_id: self.base.repo.map(|r| r.id),
+            sha: crate::issues::non_empty(Some(self.head.sha)),
+            author: self.user.map(Into::into),
+            reviewers: self
+                .requested_reviewers
+                .unwrap_or_default()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            labels: self
+                .labels
+                .unwrap_or_default()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            comments_count: self.comments,
+            created_at: self.created_at,
+            updated_at: crate::issues::non_empty(self.updated_at),
+            web_url: self.html_url,
+        };
+        (summary, body)
+    }
+}
+
+fn forgejo_comment_to_pr_comment(
+    comment: ApiForgejoComment,
+) -> crate::pull_requests::PullRequestComment {
+    let converted: crate::issues::IssueComment = comment.into();
+    crate::pull_requests::PullRequestComment {
+        id: converted.id,
+        discussion_id: None,
+        author: converted.author,
+        author_association: converted.author_association,
+        body: converted.body,
+        created_at: converted.created_at,
+        updated_at: converted.updated_at,
+        web_url: converted.web_url,
+        system: false,
+        resolvable: false,
+        resolved: false,
+        file_path: None,
+        line: None,
+        old_line: None,
+    }
+}
+
+#[tauri::command]
+pub async fn forgejo_pr_list(
+    app: tauri::AppHandle,
+    target: Target,
+    query: crate::pull_requests::PullRequestQuery,
+) -> Result<crate::pull_requests::PullRequestPage> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let state = app.state::<Forgejo>();
+        let api = RepoApi::new(&state, &target)?;
+        let page = query.page.max(1);
+        let per_page = 30u32;
+        let normalized_state = crate::pull_requests::normalize_pr_query_state(&query.state);
+        let fj_state = match normalized_state {
+            "open" => "open",
+            "merged" | "closed" => "closed",
+            _ => "all",
+        };
+        let search_lc = query.search.trim().to_ascii_lowercase();
+        let author_lc = query.author.trim().to_ascii_lowercase();
+        let reviewer_lc = query.reviewer.trim().to_ascii_lowercase();
+        let needs_local_filter = matches!(normalized_state, "merged" | "closed")
+            || !search_lc.is_empty()
+            || !author_lc.is_empty()
+            || !reviewer_lc.is_empty()
+            || !query.branch.trim().is_empty();
+        let max_attempts = if needs_local_filter { 3 } else { 1 };
+
+        let mut items = Vec::new();
+        let mut current_page = page;
+        let mut next_page = None;
+        for _ in 0..max_attempts {
+            let params = vec![
+                ("state", fj_state.into()),
+                ("sort", "recentupdate".into()),
+                ("page", current_page.to_string()),
+                ("limit", per_page.to_string()),
+            ];
+            let response = api.request("GET", &["pulls"], &params)?;
+            let headers = response.headers.clone();
+            let total_count = headers
+                .get("x-total-count")
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .unwrap_or(0);
+            let parsed: Vec<ApiForgejoPullFull> = decode(response)?;
+            let received = parsed.len();
+            next_page =
+                next_page_from_response(&headers, current_page, per_page, total_count, received);
+            items.extend(
+                parsed
+                    .into_iter()
+                    .map(|item| item.into_summary_and_body().0)
+                    .filter(|item| {
+                        if normalized_state != "all" && item.state != normalized_state {
+                            return false;
+                        }
+                        if !author_lc.is_empty()
+                            && !item
+                                .author
+                                .as_ref()
+                                .is_some_and(|u| u.username.to_ascii_lowercase() == author_lc)
+                        {
+                            return false;
+                        }
+                        if reviewer_lc == "__none__" && !item.reviewers.is_empty() {
+                            return false;
+                        }
+                        if !reviewer_lc.is_empty()
+                            && reviewer_lc != "__none__"
+                            && !item
+                                .reviewers
+                                .iter()
+                                .any(|u| u.username.to_ascii_lowercase() == reviewer_lc)
+                        {
+                            return false;
+                        }
+                        if !crate::pull_requests::matches_branch_filter(item, &query.branch) {
+                            return false;
+                        }
+                        if !search_lc.is_empty() {
+                            let reviewers = item
+                                .reviewers
+                                .iter()
+                                .map(|r| r.username.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            let labels = item
+                                .labels
+                                .iter()
+                                .map(|l| l.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            let hay = format!(
+                                "#{} !{} {} {} {} {} {} {} {}",
+                                item.number,
+                                item.number,
+                                item.title,
+                                item.source_branch,
+                                item.target_branch,
+                                item.author
+                                    .as_ref()
+                                    .map(|u| u.username.as_str())
+                                    .unwrap_or(""),
+                                item.author
+                                    .as_ref()
+                                    .and_then(|u| u.name.as_deref())
+                                    .unwrap_or(""),
+                                reviewers,
+                                labels,
+                            )
+                            .to_ascii_lowercase();
+                            if !hay.contains(&search_lc) {
+                                return false;
+                            }
+                        }
+                        true
+                    }),
+            );
+            if items.len() >= 20 {
+                break;
+            }
+            match next_page {
+                Some(n) if n > current_page => current_page = n,
+                _ => break,
+            }
+        }
+        Ok(crate::pull_requests::PullRequestPage { items, next_page })
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn forgejo_pr_detail(
+    app: tauri::AppHandle,
+    target: Target,
+    number: u64,
+) -> Result<crate::pull_requests::PullRequestDetail> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if number == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let state = app.state::<Forgejo>();
+        let api = RepoApi::new(&state, &target)?;
+        let num = number.to_string();
+        let (pr_res, comments_res) = std::thread::scope(|scope| {
+            let pr = scope.spawn(|| {
+                decode::<ApiForgejoPullFull>(api.request("GET", &["pulls", &num], &[])?)
+            });
+            let comments = scope.spawn(|| {
+                let mut all = Vec::new();
+                let per_page = 50u32;
+                let mut page = 1u32;
+                loop {
+                    let query = vec![("page", page.to_string()), ("limit", per_page.to_string())];
+                    let resp = api.request("GET", &["issues", &num, "comments"], &query)?;
+                    let headers = resp.headers.clone();
+                    let total = headers
+                        .get("x-total-count")
+                        .and_then(|v| v.trim().parse::<u64>().ok())
+                        .unwrap_or(0);
+                    let batch: Vec<ApiForgejoComment> = decode(resp)?;
+                    let received = batch.len();
+                    all.extend(batch.into_iter().map(forgejo_comment_to_pr_comment));
+                    let next = next_page_from_response(&headers, page, per_page, total, received);
+                    match next {
+                        Some(n) if n > page && n <= 6 => page = n,
+                        _ => return Ok(all),
+                    }
+                }
+            });
+            let join = |_: Box<dyn std::any::Any + Send>| ApiError::new("internal");
+            (
+                pr.join().map_err(join).and_then(|r| r),
+                comments.join().map_err(join).and_then(|r| r),
+            )
+        });
+        let (pull_request, body) = pr_res?.into_summary_and_body();
+        let discussions = crate::pull_requests::flat_comments_to_discussions(comments_res?);
+        Ok(crate::pull_requests::PullRequestDetail {
+            pull_request,
+            body,
+            discussions,
+        })
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn forgejo_pr_comment_create(
+    app: tauri::AppHandle,
+    target: Target,
+    number: u64,
+    body: String,
+    _discussion_id: Option<String>,
+) -> Result<crate::pull_requests::PullRequestComment> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if number == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let Some(body) = crate::pull_requests::validate_comment_body(&body) else {
+            return Err(ApiError::new("invalid_request"));
+        };
+        let state = app.state::<Forgejo>();
+        let api = RepoApi::new(&state, &target)?;
+        let num = number.to_string();
+        let payload = serde_json::json!({ "body": body });
+        let comment: ApiForgejoComment = decode(api.request_json(
+            "POST",
+            &["issues", &num, "comments"],
+            &[],
+            Some(&payload),
+        )?)?;
+        Ok(forgejo_comment_to_pr_comment(comment))
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn forgejo_pr_comment_update(
+    app: tauri::AppHandle,
+    target: Target,
+    _number: u64,
+    comment_id: u64,
+    body: String,
+) -> Result<crate::pull_requests::PullRequestComment> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if comment_id == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let Some(body) = crate::pull_requests::validate_comment_body(&body) else {
+            return Err(ApiError::new("invalid_request"));
+        };
+        let state = app.state::<Forgejo>();
+        let api = RepoApi::new(&state, &target)?;
+        let cid = comment_id.to_string();
+        let payload = serde_json::json!({ "body": body });
+        let comment: ApiForgejoComment = decode(api.request_json(
+            "PATCH",
+            &["issues", "comments", &cid],
+            &[],
+            Some(&payload),
+        )?)?;
+        Ok(forgejo_comment_to_pr_comment(comment))
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn forgejo_pr_comment_delete(
+    app: tauri::AppHandle,
+    target: Target,
+    _number: u64,
+    comment_id: u64,
+) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if comment_id == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let state = app.state::<Forgejo>();
+        let api = RepoApi::new(&state, &target)?;
+        let cid = comment_id.to_string();
+        api.request_json("DELETE", &["issues", "comments", &cid], &[], None)?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2136,6 +2553,33 @@ mod tests {
         let jobs2 = serde_json::from_str::<ApiRunJobsResponse>(bare_jobs).unwrap().into_jobs();
         assert_eq!(jobs2.len(), 1);
         assert_eq!(jobs2[0].status, "success");
+    }
+
+    #[test]
+    fn forgejo_pull_request_normalizes_state_and_reviewers() {
+        let raw_pr = serde_json::json!({
+            "number": 89,
+            "title": "Forgejo PR comments",
+            "state": "closed",
+            "draft": false,
+            "merged": true,
+            "body": "PR description",
+            "user": { "login": "marco", "full_name": "Marco" },
+            "requested_reviewers": [{ "login": "elena" }],
+            "labels": [{ "name": "ui", "color": "63c97b" }],
+            "comments": 1,
+            "head": { "ref": "feat/pr", "sha": "abc123", "repo": { "id": 1 } },
+            "base": { "ref": "main", "sha": "def456", "repo": { "id": 1 } },
+            "created_at": "2026-12-20T10:00:00Z",
+            "updated_at": "2026-12-21T10:00:00Z",
+            "html_url": "https://codeberg.org/gitilla/gitilla/pulls/89"
+        });
+        let pr: ApiForgejoPullFull = serde_json::from_value(raw_pr).unwrap();
+        let (summary, body) = pr.into_summary_and_body();
+        assert_eq!(summary.number, 89);
+        assert_eq!(summary.state, "merged");
+        assert_eq!(summary.reviewers[0].username, "elena");
+        assert_eq!(body, "PR description");
     }
 
     #[test]

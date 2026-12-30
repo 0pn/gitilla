@@ -1,0 +1,313 @@
+.md-composer {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.md-composer.is-drag-over {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* Top bar: flush Write/Preview tabs on left, formatting toolbar on right */
+.md-composer-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--divider);
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+  flex-wrap: wrap;
+}
+.md-composer-tabs {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  margin-bottom: -1px;
+}
+.md-composer .md-composer-tab {
+  height: 31px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.md-composer .md-composer-tab:hover:enabled { color: var(--text); }
+.md-composer .md-composer-tab[aria-selected="true"] {
+  background: var(--panel);
+  border-color: var(--divider);
+  color: var(--text);
+  font-weight: 600;
+  position: relative;
+}
+.md-composer .md-composer-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--panel);
+}
+
+.md-composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-bottom: 5px;
+  flex-wrap: wrap;
+}
+.md-composer-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--divider);
+  flex: none;
+}
+.md-composer-popover-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.md-composer .md-tool-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.md-composer .md-tool-btn:hover:enabled {
+  color: var(--text);
+  background: var(--hover);
+}
+.md-composer .md-tool-btn[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--selected);
+  border-color: var(--accent-border);
+}
+.md-composer .md-tool-btn:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+/* Popover menu for @mentions, #references, saved replies */
+.md-composer-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  min-width: 200px;
+  max-width: min(280px, calc(100vw - 40px));
+  max-height: 220px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.md-composer-popover-title {
+  padding: 4px 8px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.md-composer .md-composer-popover-item {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  text-align: left;
+}
+.md-composer .md-composer-popover-item:hover:enabled {
+  background: var(--hover);
+}
+.md-composer-popover-sub {
+  color: var(--muted);
+  font: 10.5px var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+}
+.md-composer-popover-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.md-composer-popover-empty {
+  margin: 0;
+  padding: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: italic;
+}
+
+/* Textarea & Preview area */
+.md-composer-body {
+  padding: 10px 10px 8px;
+  background: var(--panel);
+}
+.md-composer .md-composer-textarea {
+  display: block;
+  width: 100%;
+  min-height: 104px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: 12.5px/1.55 var(--sans);
+}
+.md-composer.is-compact .md-composer-textarea {
+  min-height: 82px;
+}
+.md-composer .md-composer-textarea:focus {
+  border-color: var(--accent);
+}
+.md-composer-preview {
+  min-height: 104px;
+  padding: 10px 12px;
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.md-composer.is-compact .md-composer-preview {
+  min-height: 82px;
+}
+
+/* Error banner preserving draft */
+.md-composer-error {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-top: 1px solid var(--red-border);
+  background: var(--red-bg);
+  color: var(--red);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.md-composer-error-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.md-composer-error-text strong { font-weight: 600; }
+.md-composer-error-text pre { margin: 2px 0 0; white-space: pre-wrap; font: 11px var(--mono); }
+
+/* Bottom bar: Markdown & Attach hints on left, Cancel & Submit on right */
+.md-composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px 9px;
+  border-top: 1px solid var(--divider);
+  background: var(--panel);
+  border-radius: 0 0 var(--radius-l) var(--radius-l);
+  flex-wrap: wrap;
+}
+.md-composer-hints {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.md-composer-hint-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.md-composer-hint-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--divider);
+  flex: none;
+}
+.md-composer .md-composer-attach-trigger {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.md-composer .md-composer-attach-trigger:hover:enabled {
+  color: var(--text);
+  background: var(--hover);
+}
+.md-composer .md-composer-attach-trigger:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.md-composer-draft-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.md-composer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.md-composer .md-composer-cancel {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.md-composer .md-composer-cancel:hover:enabled {
+  background: var(--hover);
+  border-color: var(--accent-border);
+}
+.md-composer .md-composer-submit {
+  height: 28px;
+  padding: 0 13px;
+  border-radius: var(--radius-s);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.md-composer-file-input { display: none; }

@@ -65,12 +65,14 @@ import "./RepositoryWorkspace.css";
 const loadDiffPanel = () => import("./DiffPanel");
 const loadGitLabPipelines = () => import("./GitLabPipelines");
 const loadIssuesPanel = () => import("./IssuesPanel");
+const loadPullRequestsPanel = () => import("./PullRequestsPanel");
 const loadWorkflowsPanel = () => import("./WorkflowsPanel");
 const loadTerminalPanel = () => import("./TerminalPanel");
 
 const DiffPanel = lazy(loadDiffPanel);
 const GitLabPipelines = lazy(loadGitLabPipelines);
 const IssuesPanel = lazy(loadIssuesPanel);
+const PullRequestsPanel = lazy(loadPullRequestsPanel);
 const WorkflowsPanel = lazy(loadWorkflowsPanel);
 const TerminalPanel = lazy(loadTerminalPanel);
 
@@ -115,21 +117,25 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
     setGitlabDialog(null);
     setWorkflowsOpen(false);
     setIssuesOpen(false);
+    setPullRequestsOpen(false);
     setPipelinesMounted(true);
     setPipelinesOpen(true);
   }, [pipelineJump]);
   const [issuesOpen, setIssuesOpen] = useState(false);
   const [issuesMounted, setIssuesMounted] = useState(false);
+  const [pullRequestsOpen, setPullRequestsOpen] = useState(false);
+  const [pullRequestsMounted, setPullRequestsMounted] = useState(false);
   const [pendingCommitIssueRef, setPendingCommitIssueRef] = useState<{ id: number; number: number } | null>(null);
   useEffect(() => { setPendingCommitIssueRef(null); }, [repositoryPath]);
   const [workflowsOpen, setWorkflowsOpen] = useState(false);
   const [workflowsMounted, setWorkflowsMounted] = useState(false);
   // In the interactive demo tour, silently pre-mount overlay panels after initial paint
-  // so switching to Issues, Workflows, or Pipelines never flashes a Suspense fallback.
+  // so switching to Issues, Pull Requests, Workflows, or Pipelines never flashes a Suspense fallback.
   useEffect(() => {
     if (!preloadOverlays) return;
     const timer = window.setTimeout(() => {
       setIssuesMounted(true);
+      setPullRequestsMounted(true);
       setWorkflowsMounted(true);
       setPipelinesMounted(true);
     }, 150);
@@ -139,7 +145,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
   const [launchWorkflowId, setLaunchWorkflowId] = useState<string | null>(null);
   const [activeWorkflowRun, setActiveWorkflowRun] = useState<WorkflowRunSnapshot | null>(null);
   const quickRunMenu = useRef<HTMLDetailsElement>(null);
-  const overlayOpen = pipelinesOpen || workflowsOpen || issuesOpen;
+  const overlayOpen = pipelinesOpen || workflowsOpen || issuesOpen || pullRequestsOpen;
   useEffect(() => {
     if (bare) return;
     let cancelled = false;
@@ -153,21 +159,24 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
     });
     return () => { cancelled = true; };
   }, [repositoryPath, bare, refreshRevision]);
-  function showPipelines() { setWorkflowsOpen(false); setIssuesOpen(false); setPipelinesMounted(true); setPipelinesOpen((value) => !value); }
-  function showIssues() { setPipelinesOpen(false); setWorkflowsOpen(false); setIssuesMounted(true); setIssuesOpen((value) => !value); }
-  function showWorkflows() { setPipelinesOpen(false); setIssuesOpen(false); setWorkflowsMounted(true); setWorkflowsOpen((value) => !value); }
-  function openWorkflowRun(id: string) { setPipelinesOpen(false); setIssuesOpen(false); setWorkflowsMounted(true); setWorkflowsOpen(true); setLaunchWorkflowId(id); }
+  function showPipelines() { setWorkflowsOpen(false); setIssuesOpen(false); setPullRequestsOpen(false); setPipelinesMounted(true); setPipelinesOpen((value) => !value); }
+  function showIssues() { setPipelinesOpen(false); setWorkflowsOpen(false); setPullRequestsOpen(false); setIssuesMounted(true); setIssuesOpen((value) => !value); }
+  function showPullRequests() { setPipelinesOpen(false); setWorkflowsOpen(false); setIssuesOpen(false); setPullRequestsMounted(true); setPullRequestsOpen((value) => !value); }
+  function showWorkflows() { setPipelinesOpen(false); setIssuesOpen(false); setPullRequestsOpen(false); setWorkflowsMounted(true); setWorkflowsOpen((value) => !value); }
+  function openWorkflowRun(id: string) { setPipelinesOpen(false); setIssuesOpen(false); setPullRequestsOpen(false); setWorkflowsMounted(true); setWorkflowsOpen(true); setLaunchWorkflowId(id); }
   // Another activity bar view goes back to the graph; a view that is already open stays open.
   function leavePipelines(event: MouseEvent<HTMLElement>) {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-view]");
-    if ((!pipelinesOpen && !workflowsOpen && !issuesOpen) || !button) return;
+    if ((!pipelinesOpen && !workflowsOpen && !issuesOpen && !pullRequestsOpen) || !button) return;
     setPipelinesOpen(false);
     setWorkflowsOpen(false);
     setIssuesOpen(false);
+    setPullRequestsOpen(false);
     if (button.dataset.open === "true") event.stopPropagation();
   }
   const closePipelines = useCallback(() => { setPipelinesOpen(false); requestAnimationFrame(() => workspace.current?.querySelector<HTMLElement>(".graph-scroll")?.focus({ preventScroll: true })); }, []);
   const closeIssues = useCallback(() => { setIssuesOpen(false); requestAnimationFrame(() => workspace.current?.querySelector<HTMLElement>(".graph-scroll")?.focus({ preventScroll: true })); }, []);
+  const closePullRequests = useCallback(() => { setPullRequestsOpen(false); requestAnimationFrame(() => workspace.current?.querySelector<HTMLElement>(".graph-scroll")?.focus({ preventScroll: true })); }, []);
   const closeWorkflows = useCallback(() => { setWorkflowsOpen(false); requestAnimationFrame(() => workspace.current?.querySelector<HTMLElement>(".graph-scroll")?.focus({ preventScroll: true })); }, []);
   const [toolView, setToolView] = useState<"terminal" | "activity">("terminal");
   const [toolCommands, setToolCommands] = useState<Command[]>([]);
@@ -236,7 +245,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
     const next = [...order.slice(index + 1), ...order.slice(0, Math.max(0, index))].find((file) => file && file !== path);
     if (next) setSelection({ group: "conflicts", path: next, anchor: next, paths: [next] }); else closeDiff();
   };
-  const showWorktree = () => { setPipelinesOpen(false); setWorkflowsOpen(false); setIssuesOpen(false); setWorktreeSelected(true); setDiffMaximized(false); setSelectedCommit(null); setCommitFile(null); setRevisionFile(null); setSelection(null); };
+  const showWorktree = () => { setPipelinesOpen(false); setWorkflowsOpen(false); setIssuesOpen(false); setPullRequestsOpen(false); setWorktreeSelected(true); setDiffMaximized(false); setSelectedCommit(null); setCommitFile(null); setRevisionFile(null); setSelection(null); };
   // Graph rows open the changes panel; in the activity-bar layout it shares its slot with the repository sidebar.
   const revealChanges = () => { if (commitPanelInMenu) setCommitPanelOpen(true); };
   const diffOpen = diffSelection !== null || fileDraft !== null;
@@ -508,7 +517,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
     if (commitPanelInMenu && !sidebarOpen) setCommitPanelOpen(false);
     requestAnimationFrame(() => workspace.current?.querySelector<HTMLButtonElement>(".sidebar-toggle")?.focus());
   };
-  const focusGraph = () => { if (overlayOpen) { setPipelinesOpen(false); setWorkflowsOpen(false); setIssuesOpen(false); return; } closeDiff(); requestAnimationFrame(() => (workspace.current?.querySelector<HTMLButtonElement>('.commit-select[aria-pressed="true"]') ?? workspace.current?.querySelector<HTMLElement>(".graph-scroll"))?.focus({ preventScroll: true })); };
+  const focusGraph = () => { if (overlayOpen) { setPipelinesOpen(false); setWorkflowsOpen(false); setIssuesOpen(false); setPullRequestsOpen(false); return; } closeDiff(); requestAnimationFrame(() => (workspace.current?.querySelector<HTMLButtonElement>('.commit-select[aria-pressed="true"]') ?? workspace.current?.querySelector<HTMLElement>(".graph-scroll"))?.focus({ preventScroll: true })); };
   const openCommit = useRef((_id: string) => {});
   openCommit.current = (id) => { setWorktreeSelected(false); setSelectedCommit(id); setCommitFile(null); focusGraph(); };
   // The palette is the only search: it looks through the whole history and can hand the query to the graph filter.
@@ -522,6 +531,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
     setPipelinesOpen(false);
     setWorkflowsOpen(false);
     setIssuesOpen(false);
+    setPullRequestsOpen(false);
     setDiffMaximized(false);
     setRevisionFile(null);
     setSelection(null);
@@ -701,6 +711,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
   const openExternally = (open: () => Promise<unknown>) => void open().catch((cause) => showToast({ text: String(cause), error: true }));
   const buildCommands = (): Command[] => [
     { id: "issues", label: t("issues.title"), group: go, icon: "circle-dot", run: showIssues },
+    { id: "pull-requests", label: t("repository.pullRequests"), group: go, icon: "git-pull-request", run: showPullRequests },
     { id: "pipelines", label: t("pipelines.title"), group: go, icon: "workflow", run: showPipelines },
     { id: "workflows", label: t("workflows.title"), group: go, icon: "zap", disabled: bare, run: showWorkflows },
     ...workflowList.map((wf): Command => ({ id: `workflow:${wf.id}`, label: t("workflows.runNamed", { name: wf.name }), group: t("workflows.title"), icon: "zap", disabled: bare, run: () => openWorkflowRun(wf.id) })),
@@ -959,7 +970,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
     {slots.toolbar ? createPortal(toolbar, slots.toolbar) : toolbar}
     {commitOperation.progress}
     {!overlayOpen && !diffMaximized && worktrees.bar}
-    <div className={`repository-content ${pipelinesOpen ? "pipelines-open " : ""}${issuesOpen ? "issues-open " : ""}${workflowsOpen ? "workflows-open " : ""}${sidebarOpen ? "sidebar-open" : "sidebar-collapsed"}${commitPanelInMenu ? " commit-in-menu" : ""}${commitPanelInMenu && commitPanelOpen ? " commit-open" : ""}`} style={{ "--repository-size": `${repositorySize}%`, "--details-size": `${detailsSize}%` } as CSSProperties}>
+    <div className={`repository-content ${pipelinesOpen ? "pipelines-open " : ""}${issuesOpen ? "issues-open " : ""}${pullRequestsOpen ? "pull-requests-open " : ""}${workflowsOpen ? "workflows-open " : ""}${sidebarOpen ? "sidebar-open" : "sidebar-collapsed"}${commitPanelInMenu ? " commit-in-menu" : ""}${commitPanelInMenu && commitPanelOpen ? " commit-open" : ""}`} style={{ "--repository-size": `${repositorySize}%`, "--details-size": `${detailsSize}%` } as CSSProperties}>
       <nav className="navigation-rail" data-grouped={railOrder.every((item, index) => item === railItems[index]) || undefined} aria-label={t("repository.mainNavigation")} onClickCapture={(event) => { if (railDragged.current) { railDragged.current = false; event.preventDefault(); event.stopPropagation(); return; } leavePipelines(event); }} onPointerDown={startRailDrag} onPointerMove={moveRailDrag} onPointerUp={endRailDrag} onPointerCancel={cancelRailDrag} onLostPointerCapture={cancelRailDrag} onKeyDown={railKeyDown}>
         {railOrder.map((item) => {
           switch (item) {
@@ -967,7 +978,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
             case "group": return <button key={item} {...railProps("group")} data-view className="icon-button group-view-toggle" onClick={() => { if (showGroup) { onGroupViewChange?.(false); setSidebarRequested(false); } else { onGroupViewChange?.(true); if (commitPanelInMenu) setCommitPanelOpen(false); } }} title={showGroup ? t("groups.hideView") : t("groups.showView")} aria-label={showGroup ? t("groups.hideView") : t("groups.showView")} data-open={showGroup} aria-expanded={showGroup && !overlayOpen} aria-controls={sidebarId}><Icon name="layers" size={20} /></button>;
             case "commit": return commitPanelInMenu ? <button key={item} {...railProps("commit")} data-view className="icon-button commit-panel-toggle" onClick={() => { if (commitPanelOpen) setSidebarRequested(false); else onGroupViewChange?.(false); setCommitPanelOpen(!commitPanelOpen); }} title={commitPanelOpen ? t("layout.hideCommitPanel") : t("layout.showCommitPanel")} aria-label={commitPanelOpen ? t("layout.hideCommitPanel") : t("layout.showCommitPanel")} data-open={commitPanelOpen} aria-expanded={commitPanelOpen && !overlayOpen}><Icon name="git-commit-horizontal" size={20} /></button> : null;
             case "issues": return <button key={item} {...railProps("issues")} type="button" className="icon-button" aria-label={t("issues.title")} title={t("issues.title")} aria-pressed={issuesOpen} onPointerEnter={() => { void loadIssuesPanel(); }} onFocus={() => { void loadIssuesPanel(); }} onClick={showIssues}><Icon name="circle-dot" size={20} /></button>;
-            case "pull-requests": return <button key={item} {...railProps("pull-requests")} type="button" className="icon-button" aria-label={t("repository.pullRequests")} title={t("repository.pullRequests")} disabled={bare} onClick={() => setGitlabDialog("merge-requests")}><Icon name="git-pull-request" size={20} /></button>;
+            case "pull-requests": return <button key={item} {...railProps("pull-requests")} type="button" className="icon-button" aria-label={t("repository.pullRequests")} title={t("repository.pullRequests")} aria-pressed={pullRequestsOpen} onPointerEnter={() => { void loadPullRequestsPanel(); }} onFocus={() => { void loadPullRequestsPanel(); }} onClick={showPullRequests}><Icon name="git-pull-request" size={20} /></button>;
             case "pipelines": return <button key={item} {...railProps("pipelines")} type="button" className="icon-button" aria-label={t("pipelines.title")} title={t("pipelines.title")} aria-pressed={pipelinesOpen} onPointerEnter={() => { void loadGitLabPipelines(); }} onFocus={() => { void loadGitLabPipelines(); }} onClick={showPipelines}><Icon name="workflow" size={20} />{!pipelinesOpen && (hasFailedPipelineAlert || hasPassedPipelineAlert || hasWatchedPipeline) && <span className={`update-indicator-dot${hasFailedPipelineAlert ? " is-failed" : hasPassedPipelineAlert ? " is-ready" : ""}`} aria-hidden="true" />}</button>;
             case "workflows": return <button key={item} {...railProps("workflows")} type="button" className="icon-button" aria-label={t("workflows.title")} title={t("workflows.title")} disabled={bare} aria-pressed={workflowsOpen} onPointerEnter={() => { void loadWorkflowsPanel(); }} onFocus={() => { void loadWorkflowsPanel(); }} onClick={showWorkflows}><Icon name="zap" size={20} />{activeWorkflowRun?.status === "pausedConflict" && <span className="update-indicator-dot is-ready" aria-hidden="true" />}</button>;
             case "terminal": return <button key={item} {...railProps("terminal")} data-view ref={terminalTrigger} className="icon-button" onClick={toggleTerminal} aria-label={t(terminalOpen && toolView === "terminal" ? "terminal.hide" : "terminal.show")} title={t(terminalOpen && toolView === "terminal" ? "terminal.hide" : "terminal.show")} data-open={terminalOpen && toolView === "terminal"} aria-expanded={terminalOpen && toolView === "terminal"}><Icon name="terminal" size={20} /></button>;
@@ -977,6 +988,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
       </nav>
       {(preloadOverlays ? pipelinesMounted : pipelinesOpen) && <Suspense fallback={pipelinesOpen ? <div className="overlay-loading" role="status"><Skeleton rows={4} label={t("common.loading")} /></div> : null}><GitLabPipelines repositoryPath={repositoryPath} branch={history ? currentBranch : initialBranch} refs={history?.refs ?? []} visible={pipelinesOpen && active} refreshRevision={refreshRevision} jumpTarget={pipelineJump} onJumpHandled={onPipelineJumpHandled} onSettings={() => onSettings?.("gitlab")} onClose={closePipelines} /></Suspense>}
       {issuesMounted && <Suspense fallback={issuesOpen ? <div className="overlay-loading" role="status"><Skeleton rows={4} label={t("common.loading")} /></div> : null}><IssuesPanel repositoryPath={repositoryPath} bare={bare} gitActionsDisabled={toolsBusy} worktreeDisabled={worktrees.disabled} visible={issuesOpen && active} refreshRevision={refreshRevision} onCreateBranch={(suggestedName) => { if (!operation.current && !bare) setBranchRequest({ action: "create", kind: "head", name: "HEAD", initialName: suggestedName }); }} onCreateWorktree={(suggestedBranch) => { if (!worktrees.disabled) worktrees.create(null, suggestedBranch); }} onInsertCommitRef={(issueNumber) => { setIssuesOpen(false); showWorktree(); revealChanges(); setPendingCommitIssueRef({ id: Date.now(), number: issueNumber }); showToast({ text: t("issues.refInserted", { ref: `#${issueNumber}` }) }); }} onSettings={() => onSettings?.("gitlab")} onClose={closeIssues} /></Suspense>}
+      {pullRequestsMounted && <Suspense fallback={pullRequestsOpen ? <div className="overlay-loading" role="status"><Skeleton rows={4} label={t("common.loading")} /></div> : null}><PullRequestsPanel repositoryPath={repositoryPath} remotes={remoteList} bare={bare} busy={mutating} operation={operation} visible={pullRequestsOpen && active} refreshRevision={refreshRevision} onBusyChange={setOperationBusy} onRefresh={onRefresh} onSettings={() => onSettings?.("gitlab")} onClose={closePullRequests} /></Suspense>}
       {(workflowsOpen || (preloadOverlays && workflowsMounted) || activeWorkflowRun?.status === "running") && <Suspense fallback={workflowsOpen ? <div className="overlay-loading" role="status"><Skeleton rows={4} label={t("common.loading")} /></div> : null}><WorkflowsPanel repositoryPath={repositoryPath} repositoryName={repositoryName} branch={history ? currentBranch : initialBranch} refs={history?.refs ?? []} visible={workflowsOpen && active} launchWorkflowId={launchWorkflowId} onLaunchHandled={() => setLaunchWorkflowId(null)} onRefresh={onRefresh} onOpenConflicts={() => { setWorkflowsOpen(false); showWorktree(); revealChanges(); onRefresh(); }} onWorkflowsChange={setWorkflowList} onRunStateChange={setActiveWorkflowRun} onClose={closeWorkflows} /></Suspense>}
       <aside id={sidebarId} className="repository-sidebar" inert={overlayOpen || !sidebarOpen} onKeyDown={(event) => {
         if (event.key !== "Escape" || !sidebarFloats || event.defaultPrevented) return;
@@ -986,7 +998,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
         {showGroup ? groupView : <div className="sidebar-scroll">
           <div className="sidebar-heading">{t("common.repository")}<div className="sidebar-heading-actions"><WipButton label={t("repository.options")} icon="ellipsis" className="icon-only" /><button className="icon-button collapse-sidebar" onClick={toggleSidebar} title={t("layout.hideRepositoryPanel")} aria-label={t("layout.hideRepositoryPanel")}><Icon name="chevron-down" size={14} /></button></div></div>
           <button type="button" className="sidebar-row" onPointerEnter={() => { void loadIssuesPanel(); }} onFocus={() => { void loadIssuesPanel(); }} onClick={showIssues}><Icon name="circle-dot" size={14} /><span>{t("issues.title")}</span></button>
-          <button type="button" className="sidebar-row" disabled={bare} onClick={() => setGitlabDialog("merge-requests")}><Icon name="git-pull-request" size={14} /><span>{t("repository.pullRequests")}</span></button>
+          <button type="button" className="sidebar-row" onPointerEnter={() => { void loadPullRequestsPanel(); }} onFocus={() => { void loadPullRequestsPanel(); }} onClick={showPullRequests}><Icon name="git-pull-request" size={14} /><span>{t("repository.pullRequests")}</span></button>
           {([['local', t("sidebar.localBranchesHeading"), 'git-branch'], ['remote', t("sidebar.remotesHeading"), 'cloud']] as const).map(([kind, title, icon]) => {
             const references = history?.refs.filter((reference) => reference.kind === kind) ?? [];
             const visible = !references.length || references.some((reference) => !visibility.hiddenBranches?.includes(`${kind}:${reference.name}`));
@@ -1033,7 +1045,7 @@ function RepositoryWorkspaceContent({ repositoryPath, repositoryName, initialBra
       </aside>
       <ResizeHandle className="repository-resizer" label={t("layout.repositoryPanelWidth")} orientation="vertical" {...commitPanelInMenu ? { value: detailsSize, min: 20, max: 45, onChange: setDetailsSize } : { value: repositorySize, min: 12, max: 30, onChange: setRepositorySize }} />
       <div className="workspace-center">
-        <div className="workspace-history"><ErrorBoundary><HistoryGraph onBisect={bare || toolsBusy ? undefined : commitOperation.openBisect} branchMenuItems={branchMenuItems} onStashAction={stash.actOn} stashDisabled={stash.stashDisabled} onCheckoutRef={(reference) => void checkoutReference(reference)} onMerge={(reference, x, y) => showMergeMenu(reference.kind, reference.name, x, y)} mergeItems={(reference) => mergeItems(reference.kind, reference.name)} mergeDisabled={mergeDisabled} active={active && !overlayOpen} onOpenSearch={closeDiff} onSettings={() => onSettings?.("graph")} onCherryPick={(commits) => commitOperation.open("cherry-pick", commits, history?.refs.find((ref) => ref.kind === "head")?.target ?? null, history?.refs.find((ref) => ref.kind === "local" && ref.current)?.name ?? null)} onRevert={(commit) => commitOperation.open("revert", [commit], history?.refs.find((ref) => ref.kind === "head")?.target ?? null, history?.refs.find((ref) => ref.kind === "local" && ref.current)?.name ?? null)} onReword={setRewordCommit} onSquash={setSquashCommits} onExplain={setExplainCommits} onDrop={(ids, onto) => void commitOperation.openRebase(onto, true, history?.refs.find((ref) => ref.kind === "head")?.target ?? null, history?.refs.find((ref) => ref.kind === "local" && ref.current)?.name ?? null, ids)} onRebase={(onto, interactive) => void commitOperation.openRebase(onto, interactive, history?.refs.find((ref) => ref.kind === "head")?.target ?? null, history?.refs.find((ref) => ref.kind === "local" && ref.current)?.name ?? null)} commitOperationDisabled={commitOperation.disabled || !history?.refs.some((ref) => ref.kind === "local" && ref.current)} onCreateBranch={(id) => { if (!operation.current && !bare) setBranchRequest({ action: "create", kind: "commit", name: id }); }} branchDisabled={commitOperation.disabled} tagDisabled={commitOperation.toolsLocked} visibility={visibility} onVisibilityChange={setVisibility} repositoryPath={repositoryPath} refreshRevision={refreshRevision} onRefresh={onRefresh} onHistory={receiveHistory} compact={compactGraph} onCheckoutCommit={(id) => setBranchRequest({ action: "checkout", kind: "commit", name: id })} onTag={tags.create} onTagMenu={tags.showMenu} onReset={(id, mode) => { if (mode === "hard") setBranchRequest({ action: "reset", kind: "commit", name: id, mode }); else void resetTo(id, mode); }} selected={selectedCommit} worktreeSelected={worktreeSelected} onSelect={(id) => { setPipelinesOpen(false); setIssuesOpen(false); setWorktreeSelected(false); setSelectedCommit(id); setCommitFile(null); revealChanges(); if (sidebarFloats) closeFloatingSidebar(); }} onWorktree={() => { showWorktree(); revealChanges(); }} filterRequest={graphFilter} worktrees={worktrees.wips} onOpenWorktree={switchWorktree} onCreateWorktree={worktrees.disabled ? undefined : worktrees.create} /></ErrorBoundary></div>
+        <div className="workspace-history"><ErrorBoundary><HistoryGraph onBisect={bare || toolsBusy ? undefined : commitOperation.openBisect} branchMenuItems={branchMenuItems} onStashAction={stash.actOn} stashDisabled={stash.stashDisabled} onCheckoutRef={(reference) => void checkoutReference(reference)} onMerge={(reference, x, y) => showMergeMenu(reference.kind, reference.name, x, y)} mergeItems={(reference) => mergeItems(reference.kind, reference.name)} mergeDisabled={mergeDisabled} active={active && !overlayOpen} onOpenSearch={closeDiff} onSettings={() => onSettings?.("graph")} onCherryPick={(commits) => commitOperation.open("cherry-pick", commits, history?.refs.find((ref) => ref.kind === "head")?.target ?? null, history?.refs.find((ref) => ref.kind === "local" && ref.current)?.name ?? null)} onRevert={(commit) => commitOperation.open("revert", [commit], history?.refs.find((ref) => ref.kind === "head")?.target ?? null, history?.refs.find((ref) => ref.kind === "local" && ref.current)?.name ?? null)} onReword={setRewordCommit} onSquash={setSquashCommits} onExplain={setExplainCommits} onDrop={(ids, onto) => void commitOperation.openRebase(onto, true, history?.refs.find((ref) => ref.kind === "head")?.target ?? null, history?.refs.find((ref) => ref.kind === "local" && ref.current)?.name ?? null, ids)} onRebase={(onto, interactive) => void commitOperation.openRebase(onto, interactive, history?.refs.find((ref) => ref.kind === "head")?.target ?? null, history?.refs.find((ref) => ref.kind === "local" && ref.current)?.name ?? null)} commitOperationDisabled={commitOperation.disabled || !history?.refs.some((ref) => ref.kind === "local" && ref.current)} onCreateBranch={(id) => { if (!operation.current && !bare) setBranchRequest({ action: "create", kind: "commit", name: id }); }} branchDisabled={commitOperation.disabled} tagDisabled={commitOperation.toolsLocked} visibility={visibility} onVisibilityChange={setVisibility} repositoryPath={repositoryPath} refreshRevision={refreshRevision} onRefresh={onRefresh} onHistory={receiveHistory} compact={compactGraph} onCheckoutCommit={(id) => setBranchRequest({ action: "checkout", kind: "commit", name: id })} onTag={tags.create} onTagMenu={tags.showMenu} onReset={(id, mode) => { if (mode === "hard") setBranchRequest({ action: "reset", kind: "commit", name: id, mode }); else void resetTo(id, mode); }} selected={selectedCommit} worktreeSelected={worktreeSelected} onSelect={(id) => { setPipelinesOpen(false); setIssuesOpen(false); setPullRequestsOpen(false); setWorktreeSelected(false); setSelectedCommit(id); setCommitFile(null); revealChanges(); if (sidebarFloats) closeFloatingSidebar(); }} onWorktree={() => { showWorktree(); revealChanges(); }} filterRequest={graphFilter} worktrees={worktrees.wips} onOpenWorktree={switchWorktree} onCreateWorktree={worktrees.disabled ? undefined : worktrees.create} /></ErrorBoundary></div>
         {fileDraft && <FileEditor wordWrap={editorPreferences.wordWrap} draft={fileDraft} repositoryPath={repositoryPath} active={active && !overlayOpen} operation={operation} onBusyChange={setOperationBusy} onClose={() => { setFileDraft(null); closeDiff(); }} onSaved={() => { const path = fileDraft.path; setFileDraft(null); setSelectedCommit(null); setSelection({ path, group: "unstaged" }); onRefresh(); }} />}
         {!fileDraft && diffSelection && <ErrorBoundary resetKey={diffSelection}>
           <Suspense fallback={<div role="status">{t("common.loading")}</div>}>

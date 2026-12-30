@@ -32,6 +32,7 @@ mod issues;
 mod menu;
 mod notifications;
 mod pull;
+mod pull_requests;
 mod push;
 mod repository;
 mod restore;
@@ -2189,6 +2190,22 @@ pub fn run() {
             gitlab::gitlab_job_log,
             gitlab::gitlab_pipeline_action,
             gitlab::gitlab_job_action,
+            gitlab::gitlab_pr_list,
+            gitlab::gitlab_pr_detail,
+            gitlab::gitlab_pr_comment_create,
+            gitlab::gitlab_pr_comment_update,
+            gitlab::gitlab_pr_comment_delete,
+            gitlab::gitlab_pr_upload_file,
+            github::github_pr_list,
+            github::github_pr_detail,
+            github::github_pr_comment_create,
+            github::github_pr_comment_update,
+            github::github_pr_comment_delete,
+            forgejo::forgejo_pr_list,
+            forgejo::forgejo_pr_detail,
+            forgejo::forgejo_pr_comment_create,
+            forgejo::forgejo_pr_comment_update,
+            forgejo::forgejo_pr_comment_delete,
             forgejo::forgejo_connect,
             forgejo::forgejo_repositories,
             forgejo::forgejo_verify,

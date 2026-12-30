@@ -750,6 +750,29 @@ fn direct_request(
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "Gitilla")
             .send_empty(),
+        ("PATCH", Some(body)) => agent
+            .patch(url.as_str())
+            .header("Authorization", &authorization)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "Gitilla")
+            .header("Content-Type", "application/json")
+            .send(&serde_json::to_vec(body).map_err(|_| ApiError::new("invalid_request"))?[..]),
+        ("PUT", Some(body)) => agent
+            .put(url.as_str())
+            .header("Authorization", &authorization)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "Gitilla")
+            .header("Content-Type", "application/json")
+            .send(&serde_json::to_vec(body).map_err(|_| ApiError::new("invalid_request"))?[..]),
+        ("DELETE", None) => agent
+            .delete(url.as_str())
+            .header("Authorization", &authorization)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "Gitilla")
+            .call(),
         _ => return Err(ApiError::new("invalid_request")),
     };
     let mut response = response.map_err(|_| ApiError::new("network"))?;
@@ -1740,14 +1763,14 @@ struct PullAuthor {
     login: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct PullRef {
     r#ref: String,
     sha: String,
     repo: Option<PullRepo>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct PullRepo {
     id: u64,
 }
@@ -2388,9 +2411,566 @@ pub async fn github_issue_detail(
     .map_err(|_| ApiError::new("internal"))?
 }
 
+#[derive(Debug, Deserialize)]
+struct ApiGitHubPullFull {
+    number: u64,
+    title: String,
+    state: String,
+    #[serde(default)]
+    draft: Option<bool>,
+    #[serde(default)]
+    merged_at: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    user: Option<ApiIssueUser>,
+    #[serde(default)]
+    requested_reviewers: Option<Vec<ApiIssueUser>>,
+    #[serde(default)]
+    labels: Option<Vec<ApiIssueLabel>>,
+    #[serde(default)]
+    comments: u64,
+    head: PullRef,
+    base: PullRef,
+    created_at: String,
+    #[serde(default)]
+    updated_at: Option<String>,
+    html_url: String,
+}
+
+impl ApiGitHubPullFull {
+    fn into_summary_and_body(self) -> (crate::pull_requests::PullRequestSummary, String) {
+        let merged = self
+            .merged_at
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty());
+        let body = self.body.unwrap_or_default();
+        let summary = crate::pull_requests::PullRequestSummary {
+            number: self.number,
+            title: self.title,
+            state: crate::pull_requests::normalize_pr_state(&self.state, merged),
+            draft: self.draft.unwrap_or(false),
+            source_branch: self.head.r#ref,
+            target_branch: self.base.r#ref,
+            source_project_id: self.head.repo.map(|r| r.id),
+            target_project_id: self.base.repo.map(|r| r.id),
+            sha: crate::issues::non_empty(Some(self.head.sha)),
+            author: self.user.map(Into::into),
+            reviewers: self
+                .requested_reviewers
+                .unwrap_or_default()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            labels: self
+                .labels
+                .unwrap_or_default()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            comments_count: self.comments,
+            created_at: self.created_at,
+            updated_at: crate::issues::non_empty(self.updated_at),
+            web_url: self.html_url,
+        };
+        (summary, body)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiGitHubPrSearchPullMeta {
+    #[serde(default)]
+    merged_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiGitHubPrSearchItem {
+    number: u64,
+    title: String,
+    state: String,
+    #[serde(default)]
+    draft: Option<bool>,
+    #[serde(default)]
+    user: Option<ApiIssueUser>,
+    #[serde(default)]
+    labels: Option<Vec<ApiIssueLabel>>,
+    #[serde(default)]
+    comments: u64,
+    created_at: String,
+    #[serde(default)]
+    updated_at: Option<String>,
+    html_url: String,
+    #[serde(default)]
+    repository_url: Option<String>,
+    #[serde(default)]
+    pull_request: Option<ApiGitHubPrSearchPullMeta>,
+}
+
+impl ApiGitHubPrSearchItem {
+    fn belongs_to_repo(&self, owner: &str, repo: &str) -> bool {
+        let expected_repo_path = format!("/repos/{owner}/{repo}").to_ascii_lowercase();
+        if let Some(repo_url) = self.repository_url.as_deref() {
+            if let Ok(parsed) = Url::parse(repo_url) {
+                let path = parsed.path().trim_end_matches('/').to_ascii_lowercase();
+                return path == expected_repo_path || path.ends_with(&expected_repo_path);
+            }
+            return false;
+        }
+        if let Ok(parsed) = Url::parse(&self.html_url) {
+            let expected_pr_prefix = format!("/{owner}/{repo}/pull/").to_ascii_lowercase();
+            return parsed.path().to_ascii_lowercase().starts_with(&expected_pr_prefix);
+        }
+        false
+    }
+
+    fn into_summary(self) -> crate::pull_requests::PullRequestSummary {
+        let merged = self
+            .pull_request
+            .as_ref()
+            .and_then(|meta| meta.merged_at.as_deref())
+            .is_some_and(|v| !v.trim().is_empty());
+        crate::pull_requests::PullRequestSummary {
+            number: self.number,
+            title: self.title,
+            state: crate::pull_requests::normalize_pr_state(&self.state, merged),
+            draft: self.draft.unwrap_or(false),
+            source_branch: String::new(),
+            target_branch: String::new(),
+            source_project_id: None,
+            target_project_id: None,
+            sha: None,
+            author: self.user.map(Into::into),
+            reviewers: Vec::new(),
+            labels: self
+                .labels
+                .unwrap_or_default()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            comments_count: self.comments,
+            created_at: self.created_at,
+            updated_at: crate::issues::non_empty(self.updated_at),
+            web_url: self.html_url,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ApiGitHubPrSearchResponse {
+    #[serde(default)]
+    items: Vec<ApiGitHubPrSearchItem>,
+}
+
+fn sanitize_search_qualifier(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '"' | '\''))
+        .collect()
+}
+
+fn build_github_pr_search_query(
+    owner: &str,
+    repo: &str,
+    query: &crate::pull_requests::PullRequestQuery,
+) -> String {
+    let mut parts = vec![format!("repo:{owner}/{repo}"), "is:pr".to_owned()];
+    match crate::pull_requests::normalize_pr_query_state(&query.state) {
+        "open" => parts.push("is:open".to_owned()),
+        "merged" => parts.push("is:merged".to_owned()),
+        "closed" => {
+            parts.push("is:closed".to_owned());
+            parts.push("is:unmerged".to_owned());
+        }
+        _ => {}
+    }
+    let author = sanitize_search_qualifier(&query.author);
+    if !author.is_empty() {
+        parts.push(format!("author:{author}"));
+    }
+    let reviewer = sanitize_search_qualifier(&query.reviewer);
+    if reviewer == "__none__" {
+        parts.push("review:none".to_owned());
+    } else if !reviewer.is_empty() {
+        parts.push(format!("review-requested:{reviewer}"));
+    }
+    let (src_branch, dst_branch, any_branch) =
+        crate::pull_requests::parse_branch_filter(&query.branch);
+    if let Some(branch) = src_branch.map(sanitize_search_qualifier).filter(|s| !s.is_empty()) {
+        parts.push(format!("head:{branch}"));
+    } else if let Some(branch) = dst_branch.map(sanitize_search_qualifier).filter(|s| !s.is_empty()) {
+        parts.push(format!("base:{branch}"));
+    } else if let Some(branch) = any_branch.map(sanitize_search_qualifier).filter(|s| !s.is_empty()) {
+        parts.push(format!("head:{branch}"));
+    }
+    let search = query.search.trim();
+    if !search.is_empty() {
+        parts.push(search.to_owned());
+    }
+    parts.join(" ")
+}
+
+fn github_comment_to_pr_comment(
+    comment: ApiIssueComment,
+) -> crate::pull_requests::PullRequestComment {
+    let converted: crate::issues::IssueComment = comment.into();
+    crate::pull_requests::PullRequestComment {
+        id: converted.id,
+        discussion_id: None,
+        author: converted.author,
+        author_association: converted.author_association,
+        body: converted.body,
+        created_at: converted.created_at,
+        updated_at: converted.updated_at,
+        web_url: converted.web_url,
+        system: false,
+        resolvable: false,
+        resolved: false,
+        file_path: None,
+        line: None,
+        old_line: None,
+    }
+}
+
+fn check_github_cooldown(state: &GitHub, instance: &Url) -> Result<()> {
+    if let Some(until) = state
+        .cooldowns
+        .lock()
+        .map_err(|_| ApiError::new("internal"))?
+        .get(instance.as_str())
+    {
+        if let Ok(left) = until.duration_since(SystemTime::now()) {
+            return Err(ApiError {
+                code: "rate_limit".into(),
+                retry_after: Some(left.as_secs() + 1),
+                reason: None,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn github_get_maybe_anonymous(
+    api: &RepoApi,
+    segments: &[&str],
+    query: &[(&str, String)],
+) -> Result<Response> {
+    let anonymous = api.state.direct
+        && api.instance.as_str() == "https://github.com/"
+        && token(api.state, &api.instance)?.is_none();
+    if anonymous {
+        check_github_cooldown(api.state, &api.instance)?;
+        let mut full = vec!["repos", api.owner.as_str(), api.repo.as_str()];
+        full.extend_from_slice(segments);
+        let mut url = endpoint(&api.instance, &full);
+        if !query.is_empty() {
+            url.query_pairs_mut()
+                .extend_pairs(query.iter().map(|(k, v)| (*k, v.as_str())));
+        }
+        let response = fetch_unauthenticated(api.state, url.as_str())?;
+        check_response(response, api.state, &api.instance)
+    } else {
+        api.request("GET", segments, query, None)
+    }
+}
+
+#[tauri::command]
+pub async fn github_pr_list(
+    app: tauri::AppHandle,
+    target: Target,
+    query: crate::pull_requests::PullRequestQuery,
+) -> Result<crate::pull_requests::PullRequestPage> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let state = app.state::<GitHub>();
+        let api = RepoApi::new(&state, &target)?;
+        let page = query.page.max(1);
+        let normalized_state = crate::pull_requests::normalize_pr_query_state(&query.state);
+        let use_search = !query.search.trim().is_empty()
+            || !query.author.trim().is_empty()
+            || !query.reviewer.trim().is_empty();
+        if use_search {
+            let q = build_github_pr_search_query(&api.owner, &api.repo, &query);
+            let params = vec![
+                ("q", q),
+                ("sort", "updated".into()),
+                ("order", "desc".into()),
+                ("per_page", "30".into()),
+                ("page", page.to_string()),
+            ];
+            let anonymous = api.state.direct
+                && api.instance.as_str() == "https://github.com/"
+                && token(api.state, &api.instance)?.is_none();
+            let response = if anonymous {
+                check_github_cooldown(api.state, &api.instance)?;
+                let mut url = endpoint(&api.instance, &["search", "issues"]);
+                url.query_pairs_mut()
+                    .extend_pairs(params.iter().map(|(k, v)| (*k, v.as_str())));
+                let resp = fetch_unauthenticated(api.state, url.as_str())?;
+                check_response(resp, api.state, &api.instance)?
+            } else {
+                request(
+                    api.state,
+                    &api.instance,
+                    "GET",
+                    &["search", "issues"],
+                    &params,
+                    None,
+                )?
+            };
+            let next_page = next_page_from_link(response.headers.get("link").map(String::as_str));
+            let parsed: ApiGitHubPrSearchResponse = decode(response)?;
+            let items = parsed
+                .items
+                .into_iter()
+                .filter(|item| item.pull_request.is_some() && item.belongs_to_repo(&api.owner, &api.repo))
+                .map(ApiGitHubPrSearchItem::into_summary)
+                .collect();
+            return Ok(crate::pull_requests::PullRequestPage { items, next_page });
+        }
+
+        let gh_state = match normalized_state {
+            "open" => "open",
+            "merged" | "closed" => "closed",
+            _ => "all",
+        };
+        let needs_local_filter =
+            matches!(normalized_state, "merged" | "closed") || !query.branch.trim().is_empty();
+        let max_attempts = if needs_local_filter { 3 } else { 1 };
+        let (_, dst_branch, _) = crate::pull_requests::parse_branch_filter(&query.branch);
+        let mut items = Vec::new();
+        let mut current_page = page;
+        let mut next_page = None;
+        for _ in 0..max_attempts {
+            let mut params = vec![
+                ("state", gh_state.into()),
+                ("sort", "updated".into()),
+                ("direction", "desc".into()),
+                ("per_page", "30".into()),
+                ("page", current_page.to_string()),
+            ];
+            if let Some(base) = dst_branch {
+                params.push(("base", base.to_owned()));
+            }
+            let response = github_get_maybe_anonymous(&api, &["pulls"], &params)?;
+            next_page = next_page_from_link(response.headers.get("link").map(String::as_str));
+            let parsed: Vec<ApiGitHubPullFull> = decode(response)?;
+            items.extend(
+                parsed
+                    .into_iter()
+                    .map(|item| item.into_summary_and_body().0)
+                    .filter(|item| {
+                        (normalized_state == "all" || item.state == normalized_state)
+                            && crate::pull_requests::matches_branch_filter(item, &query.branch)
+                    }),
+            );
+            if items.len() >= 20 {
+                break;
+            }
+            match next_page {
+                Some(n) if n > current_page => current_page = n,
+                _ => break,
+            }
+        }
+        Ok(crate::pull_requests::PullRequestPage { items, next_page })
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn github_pr_detail(
+    app: tauri::AppHandle,
+    target: Target,
+    number: u64,
+) -> Result<crate::pull_requests::PullRequestDetail> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if number == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let state = app.state::<GitHub>();
+        let api = RepoApi::new(&state, &target)?;
+        let num = number.to_string();
+        let (pr_res, comments_res) = thread::scope(|scope| {
+            let pr = scope.spawn(|| {
+                decode::<ApiGitHubPullFull>(github_get_maybe_anonymous(
+                    &api,
+                    &["pulls", &num],
+                    &[],
+                )?)
+            });
+            let comments = scope.spawn(|| {
+                let mut all = Vec::new();
+                let mut page = 1u32;
+                loop {
+                    let query = vec![("per_page", "50".into()), ("page", page.to_string())];
+                    let response = github_get_maybe_anonymous(
+                        &api,
+                        &["issues", &num, "comments"],
+                        &query,
+                    )?;
+                    let next =
+                        next_page_from_link(response.headers.get("link").map(String::as_str));
+                    let batch: Vec<ApiIssueComment> = decode(response)?;
+                    all.extend(batch.into_iter().map(github_comment_to_pr_comment));
+                    match next {
+                        Some(n) if n > page && n <= 6 => page = n,
+                        _ => return Ok(all),
+                    }
+                }
+            });
+            let join = |_: Box<dyn std::any::Any + Send>| ApiError::new("internal");
+            (
+                pr.join().map_err(join).and_then(|r| r),
+                comments.join().map_err(join).and_then(|r| r),
+            )
+        });
+        let (pull_request, body) = pr_res?.into_summary_and_body();
+        let discussions = crate::pull_requests::flat_comments_to_discussions(comments_res?);
+        Ok(crate::pull_requests::PullRequestDetail {
+            pull_request,
+            body,
+            discussions,
+        })
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn github_pr_comment_create(
+    app: tauri::AppHandle,
+    target: Target,
+    number: u64,
+    body: String,
+    _discussion_id: Option<String>,
+) -> Result<crate::pull_requests::PullRequestComment> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if number == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let Some(body) = crate::pull_requests::validate_comment_body(&body) else {
+            return Err(ApiError::new("invalid_request"));
+        };
+        let state = app.state::<GitHub>();
+        let api = RepoApi::new(&state, &target)?;
+        let num = number.to_string();
+        let payload = serde_json::json!({ "body": body });
+        let comment: ApiIssueComment = decode(api.request(
+            "POST",
+            &["issues", &num, "comments"],
+            &[],
+            Some(&payload),
+        )?)?;
+        Ok(github_comment_to_pr_comment(comment))
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn github_pr_comment_update(
+    app: tauri::AppHandle,
+    target: Target,
+    _number: u64,
+    comment_id: u64,
+    body: String,
+) -> Result<crate::pull_requests::PullRequestComment> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if comment_id == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let Some(body) = crate::pull_requests::validate_comment_body(&body) else {
+            return Err(ApiError::new("invalid_request"));
+        };
+        let state = app.state::<GitHub>();
+        let api = RepoApi::new(&state, &target)?;
+        let cid = comment_id.to_string();
+        let payload = serde_json::json!({ "body": body });
+        let comment: ApiIssueComment = decode(api.request(
+            "PATCH",
+            &["issues", "comments", &cid],
+            &[],
+            Some(&payload),
+        )?)?;
+        Ok(github_comment_to_pr_comment(comment))
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
+#[tauri::command]
+pub async fn github_pr_comment_delete(
+    app: tauri::AppHandle,
+    target: Target,
+    _number: u64,
+    comment_id: u64,
+) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if comment_id == 0 {
+            return Err(ApiError::new("invalid_request"));
+        }
+        let state = app.state::<GitHub>();
+        let api = RepoApi::new(&state, &target)?;
+        let cid = comment_id.to_string();
+        api.request("DELETE", &["issues", "comments", &cid], &[], None)?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| ApiError::new("internal"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_pull_requests_and_search_query_normalize_correctly() {
+        let raw_pr = serde_json::json!({
+            "number": 418,
+            "title": "PR comments",
+            "state": "closed",
+            "draft": false,
+            "merged_at": "2026-12-21T10:00:00Z",
+            "body": "Body",
+            "user": { "login": "marco" },
+            "requested_reviewers": [{ "login": "elena" }],
+            "labels": [{ "name": "feature", "color": "0a84ff" }],
+            "comments": 2,
+            "head": { "ref": "feat/pr", "sha": "abc123", "repo": { "id": 1 } },
+            "base": { "ref": "main", "sha": "def456", "repo": { "id": 1 } },
+            "created_at": "2026-12-20T10:00:00Z",
+            "updated_at": "2026-12-21T10:00:00Z",
+            "html_url": "https://github.com/gitilla/gitilla/pull/418"
+        });
+        let pr: ApiGitHubPullFull = serde_json::from_value(raw_pr).unwrap();
+        let (summary, body) = pr.into_summary_and_body();
+        assert_eq!(summary.number, 418);
+        assert_eq!(summary.state, "merged");
+        assert_eq!(summary.source_branch, "feat/pr");
+        assert_eq!(summary.reviewers[0].username, "elena");
+        assert_eq!(body, "Body");
+
+        let q = build_github_pr_search_query(
+            "gitilla",
+            "gitilla",
+            &crate::pull_requests::PullRequestQuery {
+                state: "merged".into(),
+                search: "comments".into(),
+                author: "marco".into(),
+                reviewer: "elena".into(),
+                branch: "target:main".into(),
+                page: 1,
+            },
+        );
+        assert_eq!(
+            q,
+            "repo:gitilla/gitilla is:pr is:merged author:marco review-requested:elena base:main comments"
+        );
+    }
 
     #[test]
     fn github_issues_exclude_pull_requests_and_normalize_fields() {
