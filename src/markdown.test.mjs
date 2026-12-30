@@ -232,3 +232,20 @@ test('backslash escapes print the character and do not start formatting', () => 
   );
   assert.deepEqual(parseInline(String.raw`https://example.com/a\_b`), [{ text: 'https://example.com/a_b', href: 'https://example.com/a_b' }]);
 });
+
+test('pipe tables become table blocks', () => {
+  assert.deepEqual(parseMarkdown(String.raw`Changes
+| Class | From |
+|:---|---:|
+| ${'`A`'} | ${'`B\\C`'} |
+| x \| y |
+| 1 | 2 | 3 |
+- after | list`), [
+    { kind: 'paragraph', text: 'Changes' },
+    { kind: 'table', headers: ['Class', 'From'], rows: [['`A`', '`B\\C`'], ['x | y', ''], ['1', '2']] },
+    { kind: 'list', ordered: false, items: ['after | list'] },
+  ]);
+  for (const source of ['a | b\nc | d', 'a | b\n---', '| a | b |\n|---|', '```\n| a |\n|---|\n```']) {
+    assert.ok(parseMarkdown(source).every((block) => block.kind !== 'table'), source);
+  }
+});

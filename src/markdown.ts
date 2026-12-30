@@ -160,6 +160,24 @@ function parseHtmlTable(inner: string): { headers: string[]; rows: string[][] } 
   return { headers, rows };
 }
 
+/** Cells of a `| a | b |` row. As on the forges, only `\|` keeps a pipe inside a cell, even in code. */
+function splitTableRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replace(/\\\|/g, "|"));
+}
+
+/** The header cells when `line` and the `|---|---|` row under it start a table. Column alignment is not kept. */
+function tableHeaders(line: string, next: string | undefined): string[] | null {
+  if (!line.includes("|") || !next?.includes("|")) return null;
+  const headers = splitTableRow(line);
+  const dashes = splitTableRow(next);
+  return dashes.length === headers.length && dashes.every((cell) => /^:?-+:?$/.test(cell)) ? headers : null;
+}
+
 function parseMarkdownInternal(
   source: string,
   options: ParseMarkdownOptions,
@@ -354,6 +372,18 @@ function parseMarkdownInternal(
         list.items.push(rawItem);
         list.checks.push(null);
       }
+      continue;
+    }
+    const headers = tableHeaders(line, lines[index + 1]);
+    if (headers) {
+      flushAll();
+      const rows: string[][] = [];
+      index++;
+      while (lines[index + 1]?.includes("|") && ![fence, heading, quote, bullet, numbered].some((start) => start.test(lines[index + 1]))) {
+        const cells = splitTableRow(lines[++index]);
+        rows.push(headers.map((_, column) => cells[column] ?? ""));
+      }
+      blocks.push({ kind: "table", headers, rows });
       continue;
     }
     // A plain line after a list item continues that item, as Markdown does.
