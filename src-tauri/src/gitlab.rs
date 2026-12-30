@@ -2452,6 +2452,7 @@ exit "$(cat "$root/exit-$n")"
             },
         )
     }
+    #[cfg(unix)]
     fn without_web_create() -> String {
         serde_json::json!({"errors":[{"message":"Field 'pipelineCreate' doesn't exist on type 'Mutation'"}]}).to_string()
     }
@@ -2627,6 +2628,7 @@ exit 2
         assert_eq!(project_by_id(&api, 9).unwrap().namespace.path, "me");
         assert!(std::fs::read_to_string(fixture.0.join("args-5")).unwrap().contains("api/v4/projects/9"));
     }
+    #[cfg(unix)]
     fn api(state: &GitLab) -> ProjectApi<'_> {
         ProjectApi {
             state,

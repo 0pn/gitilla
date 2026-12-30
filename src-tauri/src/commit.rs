@@ -219,6 +219,7 @@ mod amend_tests {
         assert!(amend_commit(&f.0, "none", "", "", false).is_err());
         let head = f.commit("root");
         let amended = amend_commit(&f.0, "root changed", "", &head, false).unwrap();
+        assert_ne!(amended.id, head);
         assert_eq!(f.run(&["rev-list", "--count", "HEAD"]), "1");
         #[cfg(unix)]
         {

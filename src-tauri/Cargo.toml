@@ -5,7 +5,6 @@ license = "Apache-2.0"
 description = "Fast, keyboard-friendly desktop Git client built with Tauri, React, and Rust"
 authors = ["Gitilla Contributors"]
 repository = "https://github.com/gitilla/gitilla"
-homepage = "https://github.com/gitilla/gitilla"
 edition = "2024"
 rust-version = "1.90"
 

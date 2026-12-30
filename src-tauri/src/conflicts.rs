@@ -182,6 +182,7 @@ pub fn read_conflict(path: &Path, file: &str) -> Result<ConflictFile, String> {
         Some(bytes) => Some(String::from_utf8(bytes).map_err(|_| app_error!("conflicts.error.invalidObject"))?),
         None => None,
     };
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut file_mode = ours
         .as_ref()
         .or(theirs.as_ref())

@@ -244,11 +244,10 @@ pub async fn terminal_close(
     state.close(id, window.label(), confirmed)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     #[test]
-    #[cfg(unix)]
     fn interactive_sessions_are_isolated_resizable_and_terminated() {
         let terminals = Terminals::default();
         let (tx, rx) = std::sync::mpsc::channel();

@@ -183,6 +183,7 @@ impl Capture {
             "gitilla-activity-{}-{started_at}-{id}",
             std::process::id()
         ));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
