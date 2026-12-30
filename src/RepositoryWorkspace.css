@@ -11,33 +11,41 @@
 .toolbar-separator { width: 12px; }
 .repository-content { position: relative; display: grid; grid-template-columns: 56px clamp(140px, var(--repository-size), 30%) 1px minmax(0, 1fr) 1px clamp(180px, var(--details-size), 45%); flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .navigation-rail { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 0; padding: 12px 8px; background: var(--chrome); overflow-y: auto; scrollbar-width: thin; }
-.navigation-rail[data-grouped] [data-rail-item="pipelines"] { position: relative; margin-top: 20px; }
-.navigation-rail[data-grouped] [data-rail-item="pipelines"]::before { content: ""; position: absolute; top: -13px; width: 24px; height: 1px; background: var(--border); pointer-events: none; }
+.navigation-rail[data-grouped] [data-rail-item="issues"],
+.navigation-rail[data-grouped] [data-rail-item="terminal"] { position: relative; margin-top: 18px; }
+.navigation-rail[data-grouped] [data-rail-item="issues"]::before,
+.navigation-rail[data-grouped] [data-rail-item="terminal"]::before { content: ""; position: absolute; top: -12px; left: 50%; transform: translateX(-50%); width: 24px; height: 1px; background: var(--border); pointer-events: none; }
 .navigation-rail > .icon-button, .navigation-rail > .wip-control { width: 38px; height: 38px; flex-shrink: 0; }
 .navigation-rail .icon-button, .navigation-rail .wip-control button { width: 100%; height: 100%; justify-content: center; padding: 0; background: transparent; border: 0; }
 .navigation-rail .keyboard-help-trigger { flex-shrink: 0; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; color: var(--muted); border: 0; border-radius: var(--radius-s); background: transparent; }
 .navigation-rail .account-control { width: 30px; height: 30px; background: var(--border); border-radius: 50%; }
 .repository-sidebar { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); padding: 16px 12px; }
 .sidebar-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
-.sidebar-heading { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 12px; color: var(--text); font-size: 13px; font-weight: 500; }
-.sidebar-scroll > .sidebar-row + .reference-section { border-top: 1px solid var(--divider); margin-top: 10px; }
+.sidebar-heading { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; color: var(--text); font-size: 13px; font-weight: 500; }
+.sidebar-scroll > .sidebar-row { height: 30px; padding: 0 10px; }
+.sidebar-scroll > .sidebar-heading + .sidebar-row { margin-top: 4px; }
+.sidebar-scroll > .sidebar-row + .sidebar-row { margin-top: 2px; }
+.sidebar-scroll > .sidebar-row + .reference-section { border-top: 1px solid var(--divider); margin-top: 10px; padding-top: 10px; }
 .sidebar-heading .wip-control button { padding: 0; background: transparent; }
-.sidebar-row, .sidebar-row button { display: flex; align-items: center; width: 100%; height: 32px; gap: 9px; padding: 0 12px; border: 0; border-radius: var(--radius-s); background: transparent; text-align: left; font-size: 13px; font-weight: 400; }
+.sidebar-row, .sidebar-row button { display: flex; align-items: center; width: 100%; height: 30px; gap: 9px; padding: 0 10px; border: 0; border-radius: var(--radius-s); background: transparent; text-align: left; font-size: 13px; font-weight: 400; }
 .sidebar-row.wip-control { padding: 0; }
 .sidebar-row > span:not(.wip-tooltip), .sidebar-row .control-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-row .icon { flex-shrink: 0; color: var(--muted); }
 .sidebar-row .sidebar-count { margin-left: auto; color: var(--muted); }
 .sidebar-selected { color: var(--on-accent); background: var(--accent); border-radius: var(--radius-s); }
 .sidebar-selected .icon, .sidebar-selected button, .sidebar-selected .sidebar-count { color: inherit; }
-.reference-section > summary, .sidebar-section-title { white-space: nowrap; display: flex; align-items: center; gap: 7px; padding: 14px 12px 6px; min-height: 36px; color: var(--muted); font-size: 12px; font-weight: 400; list-style: none; }
+.reference-section + .reference-section { margin-top: 4px; }
+.reference-section[open] + .reference-section { margin-top: 12px; }
+.reference-section > summary, .sidebar-section-title { white-space: nowrap; display: flex; align-items: center; gap: 6px; padding: 4px 10px; margin-bottom: 2px; min-height: 26px; color: var(--muted); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; list-style: none; }
 .reference-section > summary { cursor: pointer; }
 .reference-section > summary::-webkit-details-marker { display: none; }
 .reference-section:not([open]) > summary > .icon:first-child { transform: rotate(-90deg); }
-.reference-row { display: flex; align-items: center; min-width: 0; padding-right: 12px; }
+.reference-row { display: flex; align-items: center; min-width: 0; padding-right: 10px; }
+.reference-row + .reference-row { margin-top: 1px; }
 .reference-row .wip-control { flex: 1; min-width: 0; }
 .reference-row > .icon { flex-shrink: 0; color: var(--accent); }
-.sidebar-empty { margin: 5px 12px 8px 31px; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.reference-section > .sidebar-empty { margin-left: 47px; }
+.sidebar-empty { margin: 4px 10px 6px 26px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.reference-section > .sidebar-empty { margin-left: 34px; }
 .workspace-center { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; }
 .workspace-history { display: flex; min-width: 0; min-height: 0; overflow: hidden; }
 .workspace-status { display: flex; flex-shrink: 0; align-items: center; gap: 16px; height: 28px; padding: 0 16px; background: var(--chrome); color: var(--muted); font-size: 12px; border-top: 1px solid var(--border); }
@@ -162,19 +170,21 @@
 .reference-row .graph-visibility-toggle { flex-shrink: 0; margin-left: 0; min-width: 24px; min-height: 28px; }
 .reference-row[data-graph-hidden] > .sidebar-row { opacity: .55; }
 .reference-row > .sidebar-row { flex: 1; min-width: 0; }
-.reference-row > .sidebar-row { padding-left: calc(12px + var(--ref-depth, 0) * 14px); }
+.reference-row > .sidebar-row { padding-left: calc(10px + var(--ref-depth, 0) * 14px); }
 /* Section content sits one level in from its header, with a guide line under the header's chevron. */
-.reference-section .reference-row > .sidebar-row { padding-left: calc(28px + var(--ref-depth, 0) * 14px); }
+.reference-section .reference-row > .sidebar-row { height: 27px; padding-left: calc(24px + var(--ref-depth, 0) * 14px); }
 .reference-section .reference-row, .ref-folder > summary, .stash-entry > summary, .stash-entry-actions, .sidebar-child { position: relative; }
-.reference-section .reference-row::before, .ref-folder > summary::before, .stash-entry > summary::before, .stash-entry-actions::before, .sidebar-child::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(17.5px + var(--ref-depth, 0) * 14px); width: 1px; background: var(--border); pointer-events: none; }
+.reference-section .reference-row::before, .ref-folder > summary::before, .stash-entry > summary::before, .stash-entry-actions::before, .sidebar-child::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(15.5px + var(--ref-depth, 0) * 14px); width: 1px; background: var(--divider); pointer-events: none; }
 .stash-entry > summary::before { top: -2px; bottom: -2px; }
-.sidebar-child > button { padding-left: 28px; }
+.sidebar-child > button { padding-left: 24px; }
 /* Copy and rename appear on row hover or keyboard focus; hidden they take no room, so names get the full width. */
 .reference-row > .copy-button, .reference-row > .rename-branch { display: none; }
 /* The eye keeps the last slot so the hover actions appear before it instead of pushing it. */
 .reference-row > .graph-visibility-toggle { order: 1; }
 .reference-row:hover > .copy-button, .reference-row:hover > .rename-branch, .reference-row:has(:focus-visible) > .copy-button, .reference-row:has(:focus-visible) > .rename-branch { display: inline-flex; }
-.ref-folder > summary { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 calc(28px + var(--ref-depth, 0) * 14px); border-radius: var(--radius-s); color: var(--muted); font-size: 13px; list-style: none; cursor: pointer; }
+.ref-folder[open] { margin-bottom: 4px; }
+.ref-folder > summary { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 calc(24px + var(--ref-depth, 0) * 14px); border-radius: var(--radius-s); color: color-mix(in srgb, var(--text) 72%, var(--muted)); font-size: 12px; font-weight: 500; list-style: none; cursor: pointer; }
+.ref-folder > summary > .icon { color: var(--muted); }
 .ref-folder > summary::-webkit-details-marker { display: none; }
 .ref-folder > summary > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ref-folder > summary:hover { background: var(--hover); }
@@ -211,11 +221,11 @@ button.status-path { font: inherit; }
 .reference-row:not(.sidebar-selected) > .sidebar-row > .icon:first-child { color: var(--lane, var(--muted)); }
 .status-branch .icon { color: var(--lane, var(--lane-0)); }
 
-/* Toolbar inside the window header: one row with the tabs, compact ⌘P search trigger, and unified sync on the right. */
-.header-toolbar-slot .git-actions-toolbar { flex: 1; align-self: stretch; height: auto; min-height: 0; padding: 0 0 0 8px; border: 0; background: transparent; gap: 6px; }
+/* Toolbar inside the window header: one row with the tabs, compact ⌘P search trigger, and grouped git/account actions on the right. */
+.header-toolbar-slot .git-actions-toolbar { flex: 1; align-self: stretch; height: auto; min-height: 0; padding: 0 0 0 12px; border: 0; background: transparent; gap: 12px; }
 .header-toolbar-slot .git-actions-toolbar[hidden] { display: none; }
 .palette-trigger { display: flex; align-items: center; gap: 8px; flex: 0 1 340px; min-width: 120px; height: 28px; margin: 0 auto; padding: 0 6px 0 9px; border: 1px solid var(--divider); border-radius: var(--radius-s); background: transparent; color: var(--muted); font-size: 12px; font-weight: 400; }
-.header-toolbar-slot .palette-trigger { flex: 0 0 auto; min-width: 0; margin: 0 0 0 auto; gap: 5px; padding: 0 6px 0 8px; background: var(--panel); }
+.header-toolbar-slot .palette-trigger { flex: 0 0 auto; min-width: 0; margin: 0 0 0 auto; gap: 7px; padding: 0 6px 0 9px; background: var(--panel); }
 .header-toolbar-slot .palette-trigger > span { display: none; }
 .palette-trigger:hover:enabled { border-color: var(--border); background: var(--hover); color: var(--text); }
 .palette-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -226,27 +236,34 @@ button.status-path { font: inherit; }
 .tab-branch-slot .branch-switch > .icon:last-child { color: var(--muted); }
 .tab-branch-slot .branch-switch:hover:enabled { background: var(--hover); }
 
+/* Grouped toolbar blocks: tight spacing inside each group, clear dividers between distinct functional blocks. */
+.git-actions-toolbar .git-actions { gap: 0; }
+.git-actions-toolbar .undo-toolbar { margin-right: 10px; padding-right: 10px; border-right: 1px solid var(--divider); }
 /* No overflow clipping here: the pull mode menu opens below the group. Inner corners are rounded per side instead. */
-.sync-group { display: inline-flex; align-items: center; height: 28px; gap: 4px; border: 1px solid transparent; border-radius: var(--radius-s); }
+.sync-group { display: inline-flex; align-items: center; height: 28px; padding: 0 2px; gap: 1px; border: 1px solid var(--divider); border-radius: var(--radius-s); background: color-mix(in srgb, var(--panel) 80%, transparent); }
 .sync-group > .pull-control { border-radius: var(--radius-s) 0 0 var(--radius-s); }
-.sync-group > .push-control { border-radius: 0 var(--radius-s) var(--radius-s) 0; }
+.sync-group > .push-control { position: relative; border-radius: 0 var(--radius-s) var(--radius-s) 0; }
+.sync-group > .pull-control + .push-control { margin-left: 2px; padding-left: 3px; }
+.sync-group > .pull-control + .push-control::before { content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 1px; background: var(--divider); pointer-events: none; }
 .sync-group > .pull-control:hover, .sync-group > .push-control:hover { background: var(--hover); }
 .git-actions-toolbar .sync-group .pull-menu { left: auto; right: 0; }
-.git-actions-toolbar .sync-group .pull-trigger, .git-actions-toolbar .sync-group .push-trigger { min-height: 26px; padding: 0 6px 0 7px; gap: 5px; border-radius: 0; background: transparent; color: var(--text); font-size: 13px; font-weight: 400; }
-.git-actions-toolbar .sync-group .pull-options, .git-actions-toolbar .sync-group .push-options { min-width: 18px; min-height: 26px; padding: 0 3px; border-radius: 0; color: var(--muted); }
+.git-actions-toolbar .sync-group .pull-trigger, .git-actions-toolbar .sync-group .push-trigger { min-height: 24px; padding: 0 6px 0 7px; gap: 5px; border-radius: 0; background: transparent; color: var(--text); font-size: 13px; font-weight: 400; }
+.git-actions-toolbar .sync-group .pull-options, .git-actions-toolbar .sync-group .push-options { min-width: 18px; min-height: 24px; padding: 0 3px; border-radius: 0; color: var(--muted); }
 .sync-group .control-label { font-family: var(--sans); white-space: nowrap; }
-.git-actions-toolbar .stash-toolbar { gap: 0; border-left: 1px solid var(--divider); padding-left: 6px; }
+.git-actions-toolbar .stash-toolbar { gap: 1px; margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--divider); }
+.git-actions-toolbar .workflows-quick-menu { margin-left: 6px; }
 .sync-group .icon { color: inherit; }
 .sync-group .sync-glyph { color: var(--muted); }
 .sync-behind .pull-control .sync-glyph, .sync-ahead .push-control .sync-glyph { color: var(--accent); }
 .sync-diverged .pull-control .sync-glyph, .sync-diverged .push-control .sync-glyph { color: var(--yellow); }
 .sync-diverged { border-color: var(--yellow-border); background: var(--yellow-bg); }
-.git-actions-toolbar .git-account-selector { margin-left: 2px; }
+.git-actions-toolbar .git-account-selector { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--divider); }
 .git-actions-toolbar .git-account-selector > summary { padding: 2px; border-radius: 50%; }
 .git-actions-toolbar .account-selector-identity, .git-actions-toolbar .git-account-selector > summary > .icon { display: none; }
 .git-actions-toolbar .git-account-menu { left: auto; right: 0; }
+.git-actions-toolbar .repo-metadata { margin-left: 4px; }
 .git-actions-toolbar.pull-configuring .palette-trigger { display: none; }
-.git-actions-toolbar.pull-configuring .git-actions > .sync-group { display: flex; width: 100%; height: auto; border: 0; }
+.git-actions-toolbar.pull-configuring .git-actions > .sync-group { display: flex; width: 100%; height: auto; padding: 0; border: 0; background: transparent; }
 .pull-configuring .sync-group > :not(.pull-control) { display: none; }
 @media (max-width: 1000px) { .palette-trigger > span { display: none; } .palette-trigger { flex: 0 0 auto; min-width: 0; margin: 0 0 0 auto; } }
 .workspace-root > .git-actions-toolbar { padding: 0 12px; }
@@ -264,7 +281,7 @@ button.status-path { font: inherit; }
 /* In the single header row the actions share the width with the tabs: they compact by the room they get, not by the window,
    and never drop below their compact size, so the tabs give way and the account + update pill never overlap. */
 .header-toolbar-slot { container: header-toolbar / inline-size; }
-.header-toolbar-slot:has(> .git-actions-toolbar:not([hidden]):not(.pull-configuring)) { min-width: 376px; }
+.header-toolbar-slot:has(> .git-actions-toolbar:not([hidden]):not(.pull-configuring)) { min-width: 396px; }
 @container header-toolbar (max-width: 660px) {
   .sync-group .push-control:not(.push-publish) .control-label, .sync-group .pull-trigger .control-label { display: none; }
 }
@@ -275,8 +292,12 @@ button.status-path { font: inherit; }
   .git-actions-toolbar .stash-toolbar .control-label, .sync-group .push-publish .control-label { display: none; }
 }
 @container header-toolbar (max-width: 440px) {
+  .git-actions-toolbar { gap: 6px; padding-left: 8px; }
   .git-actions-toolbar .palette-trigger kbd { display: none; }
-  .git-actions-toolbar .git-actions { gap: 4px; }
+  .git-actions-toolbar .undo-toolbar { margin-right: 6px; padding-right: 6px; }
+  .git-actions-toolbar .stash-toolbar, .git-actions-toolbar .git-account-selector { margin-left: 6px; padding-left: 6px; }
+  .git-actions-toolbar .workflows-quick-menu { margin-left: 4px; }
+  .git-actions-toolbar .repo-metadata { margin-left: 2px; }
 }
 /* How old the ahead/behind counters are: dimmed and amber once the last fetch is a while ago. */
 .status-sync.is-stale { opacity: 0.55; }
