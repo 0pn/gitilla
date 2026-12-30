@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { tourPosition, tourStepMeta, tourSteps } from "./tourSteps.ts";
+import { shouldOfferTourInvite, tourPosition, tourStepMeta, tourSteps } from "./tourSteps.ts";
+
+test("tour invite is offered on first launch for new users and suppressed otherwise", () => {
+  assert.equal(shouldOfferTourInvite({ recentCount: 0, sessionCount: 0, completed: false }), true);
+  assert.equal(shouldOfferTourInvite({ recentCount: 0, sessionCount: 0, completed: true }), false);
+  assert.equal(shouldOfferTourInvite({ recentCount: 1, sessionCount: 0, completed: false }), false);
+  assert.equal(shouldOfferTourInvite({ recentCount: 0, sessionCount: 1, completed: false }), false);
+  assert.equal(shouldOfferTourInvite({ recentCount: 0, sessionCount: 0, sandbox: true, completed: false }), false);
+});
 
 test("tour card stays anchored cleanly at bottom-right across steps and viewport sizes", () => {
   const size = { width: 364, height: 320 };

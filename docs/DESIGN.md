@@ -133,7 +133,7 @@ Reference: `ThemeSettings.tsx`. Follows VS Code's settings layout so every prefe
 - Esc closes, focus returns to the control that opened it.
 
 ### Feature tour
-- Offer the tour once on the first repository without stealing focus. Keep it available in the palette, Keyboard Help and About.
+- Offer the tour once on first launch (starting on the start screen, right after the startup animation) without stealing focus, keeping the invite visible until explicitly started or dismissed. Keep it available in the palette, Keyboard Help and About.
 - Run the real workspace inside the isolated tour frame. Install memory-only storage before loading app modules and use the shared demo IPC fixture. Keep each step reversible, label the demo and anchor the guide to the relevant control. Never run commands against the user’s repository.
 
 ### Dialog style (`.git-dialog`, `src/RepositoryDialogs.css`)

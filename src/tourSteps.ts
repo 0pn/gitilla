@@ -28,6 +28,28 @@ export const tourStepMeta: Record<TourStep, TourStepMeta> = {
   pipelines: { icon: "bell" },
 };
 
+export const TOUR_COMPLETED_KEY = "gitilla.tourCompleted";
+
+export function shouldOfferTourInvite({
+  recentCount,
+  sessionCount,
+  sandbox = false,
+  completed,
+}: {
+  recentCount: number;
+  sessionCount: number;
+  sandbox?: boolean;
+  completed?: boolean;
+}) {
+  if (sandbox || recentCount > 0 || sessionCount > 0) return false;
+  if (completed !== undefined) return !completed;
+  try {
+    return typeof localStorage !== "undefined" && !localStorage.getItem(TOUR_COMPLETED_KEY);
+  } catch {
+    return false;
+  }
+}
+
 export function tourPosition(
   width: number,
   height: number,
