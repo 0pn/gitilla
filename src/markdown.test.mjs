@@ -249,3 +249,19 @@ test('pipe tables become table blocks', () => {
     assert.ok(parseMarkdown(source).every((block) => block.kind !== 'table'), source);
   }
 });
+
+test('pipe tables stop before HTML blocks containing pipes without a blank line', () => {
+  const table = 'Stage | Status\n--- | ---\nBuild | OK';
+  for (const html of [
+    '<pre>git log | head -5 | sort</pre>',
+    '<details><summary>Build | Test</summary>\nLogs\n</details>',
+    '<p>one | two | three</p>',
+    '<h2>Before | After</h2>',
+    '<blockquote>one | two</blockquote>',
+    '<ul><li>one | two</li></ul>',
+    '<table><tr><td>one | two</td></tr></table>',
+  ]) {
+    assert.deepEqual(parseMarkdown(table + '\n' + html), [...parseMarkdown(table), ...parseMarkdown(html)], html);
+  }
+  assert.deepEqual(parseMarkdown(table + '\n<strong>Test</strong> | OK')[0].rows[1], ['<strong>Test</strong>', 'OK']);
+});

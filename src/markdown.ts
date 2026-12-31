@@ -37,6 +37,12 @@ const htmlListOpen = /^\s*<(ul|ol)\b[^>]*>(.*)$/i;
 const htmlPreOpen = /^\s*<pre\b[^>]*>(.*)$/i;
 const htmlTableOpen = /^\s*<table\b[^>]*>(.*)$/i;
 
+const tableRowInterrupts = [
+  fence, heading, quote, bullet, numbered,
+  htmlDetailsOpen, htmlBlockquoteOpen, htmlListOpen, htmlPreOpen, htmlTableOpen,
+  htmlHeadingLine, htmlParagraphLine, htmlHrLine,
+];
+
 function decodeHtmlEntities(raw: string): string {
   return raw
     .replace(/&amp;/gi, "&")
@@ -379,8 +385,11 @@ function parseMarkdownInternal(
       flushAll();
       const rows: string[][] = [];
       index++;
-      while (lines[index + 1]?.includes("|") && ![fence, heading, quote, bullet, numbered].some((start) => start.test(lines[index + 1]))) {
-        const cells = splitTableRow(lines[++index]);
+      while (lines[index + 1]?.includes("|")) {
+        const next = lines[index + 1];
+        if (tableRowInterrupts.some((start) => start.test(next))) break;
+        index++;
+        const cells = splitTableRow(next);
         rows.push(headers.map((_, column) => cells[column] ?? ""));
       }
       blocks.push({ kind: "table", headers, rows });
