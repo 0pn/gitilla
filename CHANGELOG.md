@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Markdown backslash escapes**: `\(`, `\+`, `\_` and similar now show the plain character in issues, pull requests, and comments, and no longer break links.
+- **Markdown tables**: tables written with pipes (`| a | b |`) now show as tables in issues, pull requests, and comments. Only HTML tables did before.
+
 ## [0.12.0] - 2026-12-30
 
 ### Added

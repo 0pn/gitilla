@@ -37,6 +37,12 @@ const htmlListOpen = /^\s*<(ul|ol)\b[^>]*>(.*)$/i;
 const htmlPreOpen = /^\s*<pre\b[^>]*>(.*)$/i;
 const htmlTableOpen = /^\s*<table\b[^>]*>(.*)$/i;
 
+const tableRowInterrupts = [
+  fence, heading, quote, bullet, numbered,
+  htmlDetailsOpen, htmlBlockquoteOpen, htmlListOpen, htmlPreOpen, htmlTableOpen,
+  htmlHeadingLine, htmlParagraphLine, htmlHrLine,
+];
+
 function decodeHtmlEntities(raw: string): string {
   return raw
     .replace(/&amp;/gi, "&")
@@ -158,6 +164,24 @@ function parseHtmlTable(inner: string): { headers: string[]; rows: string[][] } 
   }
   if (!headers.length && !rows.length) return null;
   return { headers, rows };
+}
+
+/** Cells of a `| a | b |` row. As on the forges, only `\|` keeps a pipe inside a cell, even in code. */
+function splitTableRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replace(/\\\|/g, "|"));
+}
+
+/** The header cells when `line` and the `|---|---|` row under it start a table. Column alignment is not kept. */
+function tableHeaders(line: string, next: string | undefined): string[] | null {
+  if (!line.includes("|") || !next?.includes("|")) return null;
+  const headers = splitTableRow(line);
+  const dashes = splitTableRow(next);
+  return dashes.length === headers.length && dashes.every((cell) => /^:?-+:?$/.test(cell)) ? headers : null;
 }
 
 function parseMarkdownInternal(
@@ -356,6 +380,21 @@ function parseMarkdownInternal(
       }
       continue;
     }
+    const headers = tableHeaders(line, lines[index + 1]);
+    if (headers) {
+      flushAll();
+      const rows: string[][] = [];
+      index++;
+      while (lines[index + 1]?.includes("|")) {
+        const next = lines[index + 1];
+        if (tableRowInterrupts.some((start) => start.test(next))) break;
+        index++;
+        const cells = splitTableRow(next);
+        rows.push(headers.map((_, column) => cells[column] ?? ""));
+      }
+      blocks.push({ kind: "table", headers, rows });
+      continue;
+    }
     // A plain line after a list item continues that item, as Markdown does.
     if (list) {
       list.items[list.items.length - 1] += ` ${line.trim()}`;
@@ -504,6 +543,11 @@ function buildHtmlImageToken(
   return alt ? { text: alt } : null;
 }
 
+// Backslash escapes, as in CommonMark: `\(` is a plain parenthesis. Bitbucket's editor writes many of them.
+function unescapeMarkdown(raw: string): string {
+  return raw.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+}
+
 function applyTokenDecorator(tokens: InlineToken[], patch: Partial<InlineToken>): InlineToken[] {
   return tokens.map((token) => ({ ...token, ...patch }));
 }
@@ -515,7 +559,7 @@ function parseInlineInternal(
 ): InlineToken[] {
   const tokens: InlineToken[] = [];
   const pattern =
-    /(`[^`]+`)|(\[!\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>)|(<img\b[^>]*>)|(<a\b[^>]*>[\s\S]*?<\/a>)|(<code\b[^>]*>[^<\n]*<\/code>)|(<(?:strong|b)\b[^>]*>[\s\S]*?<\/(?:strong|b)>)|(<(?:em|i)\b[^>]*>[\s\S]*?<\/(?:em|i)>)|(<(?:del|s)\b[^>]*>[\s\S]*?<\/(?:del|s)>)|(!?\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|((?<![A-Za-z0-9_])__[^_\n]+__(?![A-Za-z0-9_]))|(~~[^~\n]+~~)|(\*[^*\n]+\*)|((?<![A-Za-z0-9_])_[^_\n]+_(?![A-Za-z0-9_]))/gi;
+    /(`[^`]+`)|(\[!\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>)|(<img\b[^>]*>)|(<a\b[^>]*>[\s\S]*?<\/a>)|(<code\b[^>]*>[^<\n]*<\/code>)|(<(?:strong|b)\b[^>]*>[\s\S]*?<\/(?:strong|b)>)|(<(?:em|i)\b[^>]*>[\s\S]*?<\/(?:em|i)>)|(<(?:del|s)\b[^>]*>[\s\S]*?<\/(?:del|s)>)|(!?\[([^\]\n]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"\n]*"|\s+'[^'\n]*')?\))|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|((?<![A-Za-z0-9_])__[^_\n]+__(?![A-Za-z0-9_]))|(~~[^~\n]+~~)|(\*[^*\n]+\*)|((?<![A-Za-z0-9_])_[^_\n]+_(?![A-Za-z0-9_]))|(\\[!-/:-@[-`{-~])/gi;
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     const start = match.index ?? 0;
@@ -603,9 +647,10 @@ function parseInlineInternal(
       tokens.push(...applyTokenDecorator(children, { strike: true }));
     } else if (match[13]) {
       const isImage = value.startsWith("!");
-      const altOrLabel = match[14].trim();
+      const altOrLabel = unescapeMarkdown(match[14].trim());
+      const target = unescapeMarkdown(match[15]);
       if (isImage) {
-        const imageSrc = resolveMarkdownImageUrl(match[15], options);
+        const imageSrc = resolveMarkdownImageUrl(target, options);
         if (imageSrc) {
           tokens.push({
             text: altOrLabel || "image",
@@ -616,25 +661,28 @@ function parseInlineInternal(
           tokens.push({ text: altOrLabel || "image" });
         }
       } else {
-        const label = altOrLabel || match[15];
-        const href = safeMarkdownHref(match[15]);
+        const label = altOrLabel || target;
+        const href = safeMarkdownHref(target);
         if (href) tokens.push({ text: label, href });
         else tokens.push({ text: label });
       }
     } else if (match[16]) {
       // Strip trailing punctuation commonly attached to bare URLs in prose.
-      const trimmed = value.replace(/[.,;:!?]+$/, "");
-      const trailing = value.slice(trimmed.length);
+      const url = unescapeMarkdown(value);
+      const trimmed = url.replace(/[.,;:!?]+$/, "");
+      const trailing = url.slice(trimmed.length);
       const href = safeMarkdownHref(trimmed);
       if (href) tokens.push({ text: trimmed, href });
       else tokens.push({ text: trimmed });
       if (trailing) tokens.push({ text: trailing });
     } else if (match[17] || match[18]) {
-      tokens.push({ text: value.slice(2, -2), bold: true });
+      tokens.push({ text: unescapeMarkdown(value.slice(2, -2)), bold: true });
     } else if (match[19]) {
-      tokens.push({ text: value.slice(2, -2), strike: true });
+      tokens.push({ text: unescapeMarkdown(value.slice(2, -2)), strike: true });
+    } else if (match[22]) {
+      tokens.push({ text: value.slice(1) });
     } else {
-      tokens.push({ text: value.slice(1, -1), italic: true });
+      tokens.push({ text: unescapeMarkdown(value.slice(1, -1)), italic: true });
     }
     last = start + value.length;
   }

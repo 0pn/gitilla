@@ -219,3 +219,49 @@ test("parses Dependabot-style safe HTML blocks (<details>, <blockquote>, <ul>, <
   // Unsafe href in HTML <a> is dropped to plain text
   assert.deepEqual(parseInline('<a href="javascript:alert(1)">bad</a>'), [{ text: "bad" }]);
 });
+
+test('backslash escapes print the character and do not start formatting', () => {
+  const text = (source) => parseInline(source).map((token) => token.text).join('');
+  assert.equal(text(String.raw`a \+ b \(c\) \*not italic\* C:\Users`), String.raw`a + b (c) *not italic* C:\Users`);
+  assert.ok(parseInline(String.raw`\*not italic\* \_nor this\_`).every((token) => !token.italic));
+  assert.deepEqual(parseInline(String.raw`**a \(b\)**`), [{ text: 'a (b)', bold: true }]);
+  assert.deepEqual(parseInline('`a\\_b`'), [{ text: String.raw`a\_b`, code: true }]);
+  assert.deepEqual(
+    parseInline(String.raw`[a\_b](https://example.com/a\_b)`),
+    [{ text: 'a_b', href: 'https://example.com/a_b' }],
+  );
+  assert.deepEqual(parseInline(String.raw`https://example.com/a\_b`), [{ text: 'https://example.com/a_b', href: 'https://example.com/a_b' }]);
+});
+
+test('pipe tables become table blocks', () => {
+  assert.deepEqual(parseMarkdown(String.raw`Changes
+| Class | From |
+|:---|---:|
+| ${'`A`'} | ${'`B\\C`'} |
+| x \| y |
+| 1 | 2 | 3 |
+- after | list`), [
+    { kind: 'paragraph', text: 'Changes' },
+    { kind: 'table', headers: ['Class', 'From'], rows: [['`A`', '`B\\C`'], ['x | y', ''], ['1', '2']] },
+    { kind: 'list', ordered: false, items: ['after | list'] },
+  ]);
+  for (const source of ['a | b\nc | d', 'a | b\n---', '| a | b |\n|---|', '```\n| a |\n|---|\n```']) {
+    assert.ok(parseMarkdown(source).every((block) => block.kind !== 'table'), source);
+  }
+});
+
+test('pipe tables stop before HTML blocks containing pipes without a blank line', () => {
+  const table = 'Stage | Status\n--- | ---\nBuild | OK';
+  for (const html of [
+    '<pre>git log | head -5 | sort</pre>',
+    '<details><summary>Build | Test</summary>\nLogs\n</details>',
+    '<p>one | two | three</p>',
+    '<h2>Before | After</h2>',
+    '<blockquote>one | two</blockquote>',
+    '<ul><li>one | two</li></ul>',
+    '<table><tr><td>one | two</td></tr></table>',
+  ]) {
+    assert.deepEqual(parseMarkdown(table + '\n' + html), [...parseMarkdown(table), ...parseMarkdown(html)], html);
+  }
+  assert.deepEqual(parseMarkdown(table + '\n<strong>Test</strong> | OK')[0].rows[1], ['<strong>Test</strong>', 'OK']);
+});
