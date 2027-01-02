@@ -133,7 +133,7 @@
   "bitbucket.error.invalid_remote": "The remote does not contain a valid Bitbucket repository path (workspace/repo).",
   "bitbucket.error.invalid_request": "Bitbucket rejected the request.",
   "bitbucket.error.invalid_response": "Unrecognized Bitbucket response.",
-  "bitbucket.error.invalid_token": "Enter a valid Bitbucket API token (no spaces or line breaks).",
+  "bitbucket.error.invalid_token": "Enter a valid Bitbucket API token (at least 8 characters, no spaces or line breaks).",
   "bitbucket.error.keychain": "Could not access the operating system keychain.",
   "bitbucket.error.network": "Cannot reach Bitbucket. Check your network, VPN, and certificates.",
   "bitbucket.error.not_connected": "Connect Bitbucket in Pipeline settings.",

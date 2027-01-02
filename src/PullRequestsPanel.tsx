@@ -373,11 +373,13 @@ export default function PullRequestsPanel({
         list.push({ provider: "forgejo", name: r.name, host: r.host, project: r.project, instance: inst });
       }
     }
-    for (const r of bbRemotes ?? []) {
-      list.push({ provider: "bitbucket", name: r.name, host: "bitbucket.org", project: r.project, instance: bitbucketInstance });
+    if (bbUsername) {
+      for (const r of bbRemotes ?? []) {
+        list.push({ provider: "bitbucket", name: r.name, host: "bitbucket.org", project: r.project, instance: bitbucketInstance });
+      }
     }
     return list;
-  }, [glRemotes, ghRemotes, fjRemotes, bbRemotes, savedGl, savedGh, savedFj]);
+  }, [glRemotes, ghRemotes, fjRemotes, bbRemotes, bbUsername, savedGl, savedGh, savedFj]);
 
   const activeRemote = useMemo<UnifiedRemote | undefined>(() => {
     if (pickedRemote) {
@@ -714,11 +716,14 @@ export default function PullRequestsPanel({
   };
 
   // shortcut: a fork's branch is not on this remote; add the fork as a remote, as for GitLab, to check it out.
-  const forkUnavailable = activeRemote?.provider === "bitbucket"
-    && selectedSummary?.sourceProjectId !== selectedSummary?.targetProjectId;
+  const isBitbucketFork = (request: PullRequestSummary | null) =>
+    activeRemote?.provider === "bitbucket"
+    && request !== null
+    && request.sourceProjectId !== request.targetProjectId;
+  const forkUnavailable = isBitbucketFork(selectedSummary);
 
   async function checkoutPullRequest(request: PullRequestSummary) {
-    if (!activeRemote || forkUnavailable || bare || busy || checkoutBusy || operation.current) return;
+    if (!activeRemote || isBitbucketFork(request) || bare || busy || checkoutBusy || operation.current) return;
     const target = { path: repositoryPath, remote: activeRemote.name, instance: activeRemote.instance };
     operation.current = true;
     onBusyChange(true);
@@ -747,7 +752,7 @@ export default function PullRequestsPanel({
         onClose();
         return;
       }
-      if (request.sourceProjectId !== null && request.targetProjectId !== null && request.sourceProjectId !== request.targetProjectId) {
+      if (activeRemote.provider === "gitlab" && request.sourceProjectId !== null && request.targetProjectId !== null && request.sourceProjectId !== request.targetProjectId) {
         const source = await invoke<ProjectRemote>("gitlab_project_remote", { target, projectId: request.sourceProjectId });
         const existing = remotes.find((item) => [source.http_url_to_repo, source.ssh_url_to_repo].some((url) => sameRepository(item.fetchUrl, url)));
         if (existing) remote = existing.name;
@@ -1056,8 +1061,9 @@ export default function PullRequestsPanel({
 
   const openForgeSettings = useCallback(() => {
     if (activeRemote) setPreferredPipelineSettingsProvider(activeRemote.provider);
+    else if (bbRemotes && bbRemotes.length > 0) setPreferredPipelineSettingsProvider("bitbucket");
     onSettings();
-  }, [activeRemote, onSettings]);
+  }, [activeRemote, bbRemotes, onSettings]);
 
   const uploadFiles = useCallback(async (files: File[]): Promise<string[]> => {
     if (!activeRemote || activeRemote.provider !== "gitlab") return [];
@@ -1286,8 +1292,14 @@ export default function PullRequestsPanel({
 
             {listError && (
               <div className="pr-error" role="alert">
-                {formatErrorMessage(activeRemote.provider, listError, t, "pullRequests.error.loadFailed")}
+                <div>{formatErrorMessage(activeRemote.provider, listError, t, "pullRequests.error.loadFailed")}</div>
                 {listError.reason && <pre>{listError.reason}</pre>}
+                {(listError.code === "not_connected" || listError.code === "unauthorized") && (
+                  <button type="button" className="pr-action-btn" onClick={openForgeSettings}>
+                    <Icon name="settings-2" size={12} />
+                    <span>{t("pullRequests.connect.openSettings")}</span>
+                  </button>
+                )}
               </div>
             )}
 

@@ -63,12 +63,26 @@ struct ApiAccount {
     account_id: Option<String>,
 }
 
+impl ApiAccount {
+    fn handle(&self) -> &str {
+        self.nickname
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(&self.display_name)
+    }
+
+    fn connected_username(&self) -> &str {
+        self.username
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| self.handle())
+    }
+}
+
 impl From<ApiAccount> for IssueUser {
     fn from(account: ApiAccount) -> Self {
         Self {
-            username: account
-                .nickname
-                .unwrap_or_else(|| account.display_name.clone()),
+            username: account.handle().to_owned(),
             name: Some(account.display_name),
             avatar_url: None,
         }
@@ -471,8 +485,7 @@ impl<'a> RepoApi<'a> {
             .chain(&pull.reviewers)
             .chain(comments.iter().filter_map(|comment| comment.user.as_ref()))
             .filter_map(|user| {
-                let name = user.nickname.as_ref().unwrap_or(&user.display_name);
-                Some((user.account_id.clone()?, name.clone()))
+                Some((user.account_id.clone()?, user.handle().to_owned()))
             })
             .collect();
         let body = pull.summary.take().unwrap_or_default().raw;
@@ -500,10 +513,7 @@ pub async fn bitbucket_connect(app: tauri::AppHandle, token: String) -> Result<C
         let user: ApiAccount = decode(get(&state, &url, &token)?)?;
         save_token_in(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, &token)?;
         *cached = Some(Some(token));
-        let username = user
-            .username
-            .or(user.nickname)
-            .unwrap_or_else(|| user.display_name.clone());
+        let username = user.connected_username().to_owned();
         Ok(ConnectedUser {
             name: user.display_name,
             username,
@@ -792,5 +802,18 @@ mod tests {
         let error = api(&state, &base).pulls(&query).unwrap_err();
         assert_eq!(error.code, "invalid_response");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn falls_back_to_display_name_when_nickname_or_username_is_blank() {
+        let account = ApiAccount {
+            display_name: "Team Bot".into(),
+            username: Some("   ".into()),
+            nickname: Some("".into()),
+            account_id: Some("712020:b".into()),
+        };
+        assert_eq!(account.handle(), "Team Bot");
+        assert_eq!(account.connected_username(), "Team Bot");
+        assert_eq!(IssueUser::from(account).username, "Team Bot");
     }
 }
